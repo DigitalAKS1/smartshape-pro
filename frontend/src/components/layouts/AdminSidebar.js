@@ -1,6 +1,6 @@
 import React, { useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
-import { Sun, Moon, X, LogOut, CalendarDays, ChevronDown, MessageCircle } from 'lucide-react';
+import { Sun, Moon, X, LogOut, CalendarDays, ChevronDown, MessageCircle, Search } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import NotificationBell from './NotificationBell';
 import { TODAY_ITEM } from './AdminNavItems';
@@ -29,6 +29,14 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
     try { localStorage.setItem('sidebarCollapsed', JSON.stringify(next)); } catch { /* ignore */ }
     return next;
   });
+  // Menu search — with 40+ screens, typing two letters beats scrolling.
+  const [q, setQ] = useState('');
+  const needle = q.trim().toLowerCase();
+  const shownGroups = needle
+    ? sidebarGroups
+      .map((g) => ({ ...g, items: g.items.filter((it) => it.label.toLowerCase().includes(needle)) }))
+      .filter((g) => g.items.length)
+    : sidebarGroups;
   const groupHasActive = (group) => group.items.some((it) =>
     location.pathname === it.path
     || (it.path !== '/today' && it.path !== '/dashboard' && location.pathname.startsWith(it.path + '/')));
@@ -67,6 +75,22 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
 
       {/* Nav */}
       <nav className="flex-1 overflow-y-auto py-2 px-3" data-testid="admin-sidebar">
+        <div className="relative mb-2">
+          <Search className="absolute left-2.5 top-1/2 -translate-y-1/2 h-3.5 w-3.5 text-[var(--text-muted)]" />
+          <input
+            value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search menu…"
+            data-testid="admin-sidebar-search"
+            className="w-full h-8 pl-8 pr-7 rounded-lg text-[13px] bg-[var(--bg-hover)] border border-transparent focus:border-[var(--accent)] outline-none text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+          />
+          {q && (
+            <button type="button" onClick={() => setQ('')} title="Clear" className="absolute right-2 top-1/2 -translate-y-1/2 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+        </div>
+        {needle && shownGroups.length === 0 && (
+          <p className="px-2 py-3 text-xs text-[var(--text-muted)]">No menu matches “{q}”.</p>
+        )}
         {/* Today's Actions — always available to every user */}
         <div className="space-y-0.5">
           {(() => {
@@ -98,8 +122,8 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
           })()}
         </div>
 
-        {sidebarGroups.map((group, gi) => {
-          const isCollapsed = group.label ? (!!collapsed[group.label] && !groupHasActive(group)) : false;
+        {shownGroups.map((group, gi) => {
+          const isCollapsed = group.label && !needle ? (!!collapsed[group.label] && !groupHasActive(group)) : false;
           return (
           <div key={gi} className={group.label ? 'mt-3 first:mt-0' : ''}>
             {group.label && (
@@ -109,7 +133,8 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
                 className="w-full flex items-center gap-1.5 px-2 py-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors group/header"
               >
                 <ChevronDown className={`h-3 w-3 flex-shrink-0 transition-transform duration-200 ${isCollapsed ? '-rotate-90' : ''}`} />
-                <span className="text-[10px] font-bold uppercase tracking-[0.14em]">{group.label}</span>
+                <span className="text-[11px] font-bold uppercase tracking-[0.1em]">{group.label}</span>
+                {isCollapsed && <span className="ml-auto text-[10px] font-semibold rounded-full bg-[var(--bg-hover)] px-1.5">{group.items.length}</span>}
               </button>
             )}
             {!isCollapsed && (

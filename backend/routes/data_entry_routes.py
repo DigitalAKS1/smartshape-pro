@@ -24,7 +24,12 @@ CONTACT_KEYS = ("name", "designation", "phone", "email")
 
 
 def _clean(row: dict) -> dict:
-    return {k: str(row.get(k) or "").strip() for k in SCHOOL_KEYS + CONTACT_KEYS}
+    out = {k: str(row.get(k) or "").strip() for k in SCHOOL_KEYS + CONTACT_KEYS}
+    # ids come back from an already-saved row being corrected in the sheet
+    for k in ("school_id", "contact_id"):
+        v = str(row.get(k) or "").strip()
+        out[k] = v if ie.valid_supplied_id(v) else ""
+    return out
 
 
 @router.post("/data-entry/rows")
@@ -48,12 +53,12 @@ async def save_rows(request: Request):
         res = {"row": i, "school_id": None, "contact_id": None,
                "school_status": None, "contact_status": None, "error": None}
         if not row["school_name"]:
-            if any(row.values()):
+            if any(row[k] for k in SCHOOL_KEYS + CONTACT_KEYS):
                 res["error"] = "School Name is required"
             out.append(res)
             continue
         try:
-            match = await ie.resolve_school(db, {k: row[k] for k in ("school_name", "city", "school_phone")})
+            match = await ie.resolve_school(db, {k: row[k] for k in ("school_id", "school_name", "city", "school_phone")})
             if match["action"] == "needs_review":
                 res["error"] = f"{match['candidates']} schools with this name — add City to pick one"
                 out.append(res)
@@ -66,14 +71,15 @@ async def save_rows(request: Request):
                         res["error"] = "This school already exists and belongs to another rep"
                         out.append(res)
                         continue
-                    # scoped user: link only — never overwrite the school's fields
-                    keyed = {k: v for k, v in keyed.items() if k in CONTACT_KEYS}
+                    if not row["school_id"]:
+                        # matched by name only: link the contact, never overwrite the school
+                        keyed = {k: v for k, v in keyed.items() if k in CONTACT_KEYS + ("contact_id",)}
                 keyed["school_id"] = match["school_id"]
             elif not all_access:
                 keyed["assigned_to"] = user.get("email")
             if not keyed.get("name"):
                 # school-only row: drop contact keys so no blank contact is made
-                keyed = {k: v for k, v in keyed.items() if k not in CONTACT_KEYS}
+                keyed = {k: v for k, v in keyed.items() if k not in CONTACT_KEYS + ("contact_id",)}
             r = await ie.commit_row(db, keyed, user, create_leads=False,
                                     authorize_contact=_authorize_contact)
             if match["action"] == "create" and not all_access and r.get("school_id"):

@@ -4,7 +4,7 @@ import {
   Smartphone, Layers, IndianRupee, UserCog, Store, MapPin, Target,
   CalendarDays, Calendar, ShoppingCart, Upload, Activity,
   Home, MoreHorizontal, Zap, Heart, Truck, Award, Video, Trophy, Inbox, CalendarClock,
-  SlidersHorizontal, FormInput, PhoneCall, Rocket, MessageCircle, FileSpreadsheet,
+  SlidersHorizontal, FormInput, PhoneCall, Rocket, MessageCircle, FileSpreadsheet, Mail, TrendingUp, ShieldCheck,
 } from 'lucide-react';
 
 /**
@@ -31,8 +31,8 @@ export const MODULE_ROUTE_MAP = {
     // The catalogue of every report — the way in to the ones below it.
     { path: '/reports', icon: BarChart3, label: 'Reports' },
     { path: '/analytics', icon: BarChart3, label: 'Analytics' },
-    { path: '/admin-control', icon: Target, label: 'Admin Control' },
-    { path: '/conversion', icon: Target, label: 'Conversion Tracking' },
+    { path: '/admin-control', icon: ShieldCheck, label: 'Admin Control' },
+    { path: '/conversion', icon: TrendingUp, label: 'Conversion Tracking' },
   ],
   payroll: { path: '/payroll', icon: DollarSign, label: 'Payroll' },
   accounts: { path: '/accounts', icon: IndianRupee, label: 'Accounts' },
@@ -49,11 +49,11 @@ export const MODULE_ROUTE_MAP = {
     { path: '/data-entry', icon: FileSpreadsheet, label: 'Data Entry Sheet' },
     { path: '/crm-masters', icon: Layers, label: 'CRM Masters' },
     { path: '/dispatch-tracking', icon: Package, label: 'Dispatch Tracking' },
-    { path: '/customer-engagement', icon: Heart, label: 'Customer Engagement' },
-    { path: '/offline-mail', icon: MapPin, label: 'Offline Mail' },
+    { path: '/customer-engagement', icon: Heart, label: 'Customer Engagement', group: 'Marketing & Outreach' },
+    { path: '/offline-mail', icon: Mail, label: 'Offline Mail (Post)', group: 'Marketing & Outreach' },
     { path: '/activity-monitor', icon: ClipboardList, label: 'Activity Monitor' },
-    { path: '/marketing', icon: Zap, label: 'Marketing & WhatsApp' },
-    { path: '/whatsapp', icon: MessageCircle, label: 'WhatsApp Inbox' },
+    { path: '/marketing', icon: Zap, label: 'Marketing & WhatsApp', group: 'Marketing & Outreach' },
+    { path: '/whatsapp', icon: MessageCircle, label: 'WhatsApp Inbox', group: 'Marketing & Outreach' },
   ],
   // School & Teacher portal admin — grouped in its own collapsible section.
   school_portal: [
@@ -91,7 +91,8 @@ export const TODAY_ITEM = { path: '/today', icon: Target, label: "Today's Action
 // Module gating is unchanged — each item still only shows for users who have that module.
 export const SIDEBAR_SECTIONS = [
   { label: null,                 modules: ['dashboard'] },
-  { label: 'Sales & CRM',        modules: ['quotations', 'leads', 'field_sales', 'sales_portal'] },
+  { label: 'Quotations & Orders', modules: ['quotations', 'sales_portal'] },
+  { label: 'CRM & Schools',      modules: ['leads', 'field_sales'] },
   { label: 'Inventory & Supply', modules: ['inventory', 'stock_management', 'purchase_alerts', 'physical_count', 'package_master', 'store', 'procurement'] },
   { label: 'Finance & People',   modules: ['accounts', 'payroll', 'hr'] },
   { label: 'Operations',         modules: ['delegation', 'flow_management', 'analytics'] },
@@ -125,18 +126,23 @@ export const MORE_ITEM = { path: '__more__', icon: MoreHorizontal, label: 'More'
 export function buildSidebarGroups(user) {
   const isAdmin = user?.role === 'admin';
   const userModules = user?.assigned_modules || [];
+  // An item may carry its own `group` (e.g. the marketing screens of the leads
+  // module) so one big module does not become one endless list.
   const groups = [];
+  const byLabel = new Map();
+  const add = (label, item) => {
+    if (!byLabel.has(label)) { const g = { label, items: [] }; byLabel.set(label, g); groups.push(g); }
+    byLabel.get(label).items.push(item);
+  };
   SIDEBAR_SECTIONS.forEach((section) => {
-    const items = [];
     section.modules.forEach((mod) => {
       if (isAdmin || userModules.includes(mod)) {
         const entry = MODULE_ROUTE_MAP[mod];
-        const allow = (item) => !(item.adminOnly && !isAdmin);
-        if (Array.isArray(entry)) entry.forEach((item) => { if (allow(item)) items.push(item); });
-        else if (entry && allow(entry)) items.push(entry);
+        (Array.isArray(entry) ? entry : [entry]).forEach((item) => {
+          if (item && !(item.adminOnly && !isAdmin)) add(item.group || section.label, item);
+        });
       }
     });
-    if (items.length > 0) groups.push({ label: section.label, items });
   });
   return groups;
 }

@@ -89,3 +89,18 @@ def test_no_leads_write_is_403(db, monkeypatch):
     with pytest.raises(HTTPException) as e:
         _save(STORE, [{"school_name": "X"}], monkeypatch)
     assert e.value.status_code == 403
+
+
+def test_saved_row_can_be_corrected_in_place(db, monkeypatch):
+    row = {"school_name": "Sunrise School", "city": "Agra", "name": "Mr A", "phone": "9000000002"}
+    a = _save(REP, [row], monkeypatch)["results"][0]
+    b = _save(REP, [{**row, "school_name": "Sunrise Public School", "address": "MG Road",
+                     "designation": "Principal", "school_id": a["school_id"],
+                     "contact_id": a["contact_id"]}], monkeypatch)["results"][0]
+    assert b["error"] is None
+    assert (b["school_id"], b["contact_id"]) == (a["school_id"], a["contact_id"])
+    s = _run(db.schools.find_one({"school_id": a["school_id"]}))
+    assert s["school_name"] == "Sunrise Public School" and s["address"] == "MG Road"
+    assert s["assigned_to"] == REP["email"]
+    assert _run(db.contacts.count_documents({})) == 1
+    assert _run(db.contacts.find_one({"contact_id": a["contact_id"]}))["designation"] == "Principal"

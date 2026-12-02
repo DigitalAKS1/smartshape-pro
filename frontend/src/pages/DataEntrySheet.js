@@ -5,7 +5,8 @@ import { ArrowLeft, FileSpreadsheet, Plus, Save, Trash2, X } from 'lucide-react'
 import { dataEntry, lookups } from '../lib/api';
 
 // Excel-style entry: one row = one school (+ optional contact). IDs are minted
-// by the server on Save; a saved row is locked so it is never double-created.
+// by the server on Save. A saved row stays editable in place: change a cell and
+// Save again — it updates the same school/contact by ID (never a duplicate).
 const COLS = [
   { key: 'school_id', label: 'School ID', auto: true, w: 150 },
   { key: 'school_name', label: 'School Name *', w: 220, eg: 'Delhi Public School' },
@@ -42,7 +43,7 @@ export default function DataEntrySheet() {
   useEffect(() => { try { localStorage.setItem(DRAFT, JSON.stringify(rows)); } catch {} }, [rows]);
 
   const focus = (r, c) => { const el = refs.current[`${r}:${c}`]; if (el) { el.focus(); el.select?.(); } };
-  const setCell = (r, key, v) => setRows(rs => rs.map((row, i) => (i === r ? { ...row, [key]: v, _err: undefined } : row)));
+  const setCell = (r, key, v) => setRows(rs => rs.map((row, i) => (i === r ? { ...row, [key]: v, _err: undefined, _dirty: !!row.school_id } : row)));
 
   const onKey = (e, r, c) => {
     const el = e.target;
@@ -78,7 +79,7 @@ export default function DataEntrySheet() {
     toast.success(`Pasted ${grid.length} row(s)`);
   };
 
-  const pending = rows.map((r, i) => ({ r, i })).filter(({ r }) => !r.school_id && hasData(r));
+  const pending = rows.map((r, i) => ({ r, i })).filter(({ r }) => (!r.school_id || r._dirty) && hasData(r));
 
   const save = async () => {
     if (!pending.length) { toast.info('Nothing new to save'); return; }
@@ -87,15 +88,15 @@ export default function DataEntrySheet() {
       let saved = 0, errs = 0;
       for (let s = 0; s < pending.length; s += 200) {
         const chunk = pending.slice(s, s + 200);
-        const res = await dataEntry.save(chunk.map(({ r }) => Object.fromEntries(EDIT.map(k => [k, r[k] || '']))));
+        const res = await dataEntry.save(chunk.map(({ r }) => ({ ...Object.fromEntries(EDIT.map(k => [k, r[k] || ''])), school_id: r.school_id || '', contact_id: r.contact_id || '' })));
         const results = res.data?.results || [];
         setRows(rs => {
           const out = [...rs];
           chunk.forEach(({ i }, j) => {
             const x = results[j] || {};
             out[i] = x.error
-              ? { ...out[i], _err: x.error, school_id: undefined }
-              : { ...out[i], _err: undefined, school_id: x.school_id, contact_id: x.contact_id || '',
+              ? { ...out[i], _err: x.error }
+              : { ...out[i], _err: undefined, _dirty: false, school_id: x.school_id, contact_id: x.contact_id || out[i].contact_id || '',
                   _status: `School ${x.school_status || ''}${x.contact_status ? ` · Contact ${x.contact_status}` : ''}` };
           });
           return out;
@@ -145,7 +146,7 @@ export default function DataEntrySheet() {
       <div className="grid sm:grid-cols-3 gap-2 text-sm">
         {[['1', 'Type or paste', 'One row = one school. Copy rows from Excel and paste in any cell.'],
           ['2', 'Press Save', 'Only School Name is compulsory. Contact person is optional.'],
-          ['3', 'IDs come automatically', 'Green School ID & Contact ID appear. Click an ID to open the school.']].map(([n, t, d]) => (
+          ['3', 'IDs come automatically', 'Green School ID & Contact ID appear. To correct a saved row, just type in it and Save again.']].map(([n, t, d]) => (
           <div key={n} className="flex gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] p-2.5">
             <span className="h-6 w-6 shrink-0 rounded-full bg-[#e94560] text-white text-xs font-bold flex items-center justify-center">{n}</span>
             <div><div className="font-semibold text-[var(--text-primary)]">{t}</div><div className="text-xs text-[var(--text-muted)]">{d}</div></div>
@@ -182,9 +183,9 @@ export default function DataEntrySheet() {
           </thead>
           <tbody>
             {rows.map((row, r) => {
-              const locked = !!row.school_id;
+              const saved = !!row.school_id && !row._dirty;
               return (
-                <tr key={r} className={row._err ? 'bg-red-500/10' : locked ? 'bg-emerald-500/5' : ''}>
+                <tr key={r} className={row._err ? 'bg-red-500/10' : saved ? 'bg-emerald-500/5' : ''}>
                   <td className="sticky left-0 bg-[var(--bg-secondary)] border border-[var(--border-color)] text-center text-xs text-[var(--text-muted)]">{r + 1}</td>
                   {COLS.map(col => {
                     if (col.auto) {
@@ -198,25 +199,25 @@ export default function DataEntrySheet() {
                     }
                     const c = EDIT.indexOf(col.key);
                     const v = String(row[col.key] || '').trim();
-                    const bad = !locked && v && col.check ? col.check(v) : true;
-                    const need = !locked && col.key === 'school_name' && !v && hasData(row);
+                    const bad = v && col.check ? col.check(v) : true;
+                    const need = col.key === 'school_name' && !v && hasData(row);
                     return (
                       <td key={col.key} title={bad !== true ? bad : need ? 'School Name is required' : undefined}
                         className={`p-0 border border-[var(--border-color)] ${bad !== true ? 'bg-amber-400/25' : need ? 'bg-red-500/20' : ''}`}>
                         <input
                           ref={el => { refs.current[`${r}:${c}`] = el; }}
-                          value={row[col.key] || ''} readOnly={locked} list={col.list}
-                          placeholder={r === 0 && !locked ? col.eg : undefined}
+                          value={row[col.key] || ''} list={col.list}
+                          placeholder={r === 0 ? col.eg : undefined}
                           onChange={e => setCell(r, col.key, e.target.value)}
-                          onKeyDown={e => onKey(e, r, c)} onPaste={e => !locked && onPaste(e, r, c)}
-                          className="w-full h-9 px-2 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:opacity-50 outline-none focus:ring-2 focus:ring-inset focus:ring-[#e94560] read-only:text-[var(--text-muted)]"
+                          onKeyDown={e => onKey(e, r, c)} onPaste={e => onPaste(e, r, c)}
+                          className="w-full h-9 px-2 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:opacity-50 outline-none focus:ring-2 focus:ring-inset focus:ring-[#e94560]"
                         />
                       </td>
                     );
                   })}
                   <td className={`px-2 border border-[var(--border-color)] text-xs whitespace-nowrap ${row._err ? 'text-red-500' : 'text-emerald-600'}`}>
-                    {row._err ? `⚠ ${row._err}` : locked ? `✓ ${row._status || 'Saved'}` : hasData(row) ? <span className="text-[var(--text-muted)]">Not saved yet</span> : ''}
-                    {!locked && hasData(row) && (
+                    {row._err ? `⚠ ${row._err}` : saved ? `✓ ${row._status || 'Saved'}` : row._dirty ? <span className="text-amber-600">Edited — press Save</span> : hasData(row) ? <span className="text-[var(--text-muted)]">Not saved yet</span> : ''}
+                    {!row.school_id && hasData(row) && (
                       <button type="button" onClick={() => removeRow(r)} title="Remove this row" className="ml-2 align-middle text-[var(--text-muted)] hover:text-red-500"><X className="h-3.5 w-3.5 inline" /></button>
                     )}
                   </td>
