@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, MapPin, Users } from 'lucide-react';
+import { ArrowLeft, FileText, MapPin, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 function AgingChip({ days }) {
@@ -26,6 +26,12 @@ export default function SchoolProfileHeader({ school, metrics, tk, rv, tagsList 
           </button>
           <span className={`text-xs ${tk.tm} opacity-40`}>/</span>
           <span className={`text-xs ${tk.tm}`}>School Profile</span>
+          {/* The most-used action on a school: always one click away, not inside the Leads tab. */}
+          <button onClick={() => navigate(`/create-quotation?school_id=${school.school_id}`)}
+            data-testid="profile-create-quote"
+            className="ml-auto inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-[#e94560] hover:bg-[#f05c75] text-white text-sm font-semibold shadow-sm">
+            <FileText className="h-4 w-4" />Create Quote
+          </button>
         </div>
 
         {/* School name */}

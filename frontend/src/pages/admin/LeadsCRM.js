@@ -194,6 +194,22 @@ export default function LeadsCRM() {
     return sortData(rows, sortConfig.key, sortConfig.dir);
   }, [masterSchools, unassignedOnly, reorderOnly, reorderById, sortData, sortConfig]);
 
+  // Rendering every row at once (1,400+ schools, twice: cards and table) froze
+  // the page for ~5 s. Draw the first 100 and let the user ask for more; any
+  // change of tab / filter / search starts again from 100. Selection, counts and
+  // bulk actions still work on the WHOLE filtered list.
+  const ROW_STEP = 100;
+  const limitKey = `${crm.activeTab}|${schFiltered.length}|${(crm.filteredLeads || []).length}`;
+  const [rowLim, setRowLim] = React.useState({ key: '', n: ROW_STEP });
+  const rowLimit = rowLim.key === limitKey ? rowLim.n : ROW_STEP;
+  const rowTotal = crm.activeTab === 'schools' ? schFiltered.length : crm.activeTab === 'list' ? (crm.filteredLeads || []).length : 0;
+  // Per-school leads in one pass (was a full leads scan for every row).
+  const leadsBySchool = React.useMemo(() => {
+    const m = new Map();
+    (crm.leadsList || []).forEach(l => { if (l.school_id) { const a = m.get(l.school_id); if (a) a.push(l); else m.set(l.school_id, [l]); } });
+    return m;
+  }, [crm.leadsList]);
+
   // School selection works exactly like Contacts (useBulkSelect): select-all
   // covers every FILTERED school, unticking the header removes only the ones
   // on screen, shift-click selects a range, and a school the filter hides
@@ -559,7 +575,7 @@ export default function LeadsCRM() {
             <div className={`${card} border rounded-md overflow-hidden`} data-testid="leads-list-view">
               {/* Mobile cards */}
               <div className="sm:hidden divide-y divide-[var(--border-color)]">
-                {sortedLeads.map(lead => {
+                {sortedLeads.slice(0, rowLimit).map(lead => {
                   const stg = getStageObj(lead.stage);
                   return (
                     <div key={lead.lead_id} onClick={() => crm.openDetail(lead)} className="p-3 flex items-start justify-between gap-2 active:bg-[var(--bg-hover)]">
@@ -597,7 +613,7 @@ export default function LeadsCRM() {
                     <th className={`text-right text-xs uppercase py-3 px-3 ${textMuted}`}>Actions</th>
                   </tr></thead>
                   <tbody>
-                    {sortedLeads.map(lead => {
+                    {sortedLeads.slice(0, rowLimit).map(lead => {
                       const stg = getStageObj(lead.stage);
                       return (
                         <tr key={lead.lead_id} className="border-t border-[var(--border-color)] hover:bg-[var(--bg-hover)] cursor-pointer" onClick={() => crm.openDetail(lead)}>
@@ -809,7 +825,7 @@ export default function LeadsCRM() {
                     <th className={`text-right text-xs uppercase py-3 px-3 ${textMuted}`}>Actions</th>
                   </tr></thead>
                   <tbody>
-                    {sortedLeads.map(lead => {
+                    {sortedLeads.slice(0, rowLimit).map(lead => {
                       const stg = getStageObj(lead.stage);
                       return (
                         <tr key={lead.lead_id} className="border-t border-[var(--border-color)] hover:bg-[var(--bg-hover)] cursor-pointer" onClick={() => crm.openDetail(lead)} data-testid={`lead-row-${lead.lead_id}`}>
@@ -860,6 +876,13 @@ export default function LeadsCRM() {
         )}
 
         {/* ── SCHOOLS TAB ───────────────────────────────────────────── */}
+        {rowTotal > rowLimit && (
+          <div className="fixed bottom-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 rounded-full border border-[var(--border-color)] bg-[var(--bg-card)] shadow-xl px-4 py-2 text-sm" data-testid="crm-more-rows">
+            <span className={textSec}>Showing <b>{rowLimit}</b> of <b>{rowTotal}</b></span>
+            <button type="button" onClick={() => setRowLim({ key: limitKey, n: rowLimit + 200 })} className="h-8 px-3 rounded-full bg-[#e94560] text-white font-medium">Show 200 more</button>
+            <button type="button" onClick={() => setRowLim({ key: limitKey, n: rowTotal })} className={`h-8 px-3 rounded-full border border-[var(--border-color)] ${textSec}`}>Show all</button>
+          </div>
+        )}
         {crm.activeTab === 'schools' && (() => {
           // `schFiltered` (search + FilterRail + Unassigned/Reorder chips,
           // sorted) is computed at the top of the component, next to the
@@ -927,8 +950,8 @@ export default function LeadsCRM() {
               )}
               {/* Mobile: school cards */}
               <div className="sm:hidden space-y-2" data-testid="schools-list-mobile">
-                {schFiltered.map(sch => {
-                  const schLeads = crm.leadsList.filter(l => l.school_id === sch.school_id);
+                {schFiltered.slice(0, rowLimit).map(sch => {
+                  const schLeads = leadsBySchool.get(sch.school_id) || [];
                   return (
                     <div key={sch.school_id} className={`${card} border rounded-md p-3 flex items-start justify-between gap-2`} data-testid={`school-card-${sch.school_id}`}>
                       {/* onChange can't see shiftKey, so the toggle (incl. shift-click
@@ -1008,8 +1031,8 @@ export default function LeadsCRM() {
                       <th className={`text-right text-xs uppercase py-3 px-3 ${textMuted}`}>Actions</th>
                     </tr></thead>
                     <tbody>
-                      {schFiltered.map(sch => {
-                        const schLeads = crm.leadsList.filter(l => l.school_id === sch.school_id);
+                      {schFiltered.slice(0, rowLimit).map(sch => {
+                        const schLeads = leadsBySchool.get(sch.school_id) || [];
                         return (
                           <tr key={sch.school_id} className="border-t border-[var(--border-color)] hover:bg-[var(--bg-hover)] cursor-pointer" onClick={() => navigate(`/school-profile/${sch.school_id}`)} data-testid={`school-row-${sch.school_id}`}>
                             {canTagSchools && <td className="py-2.5 px-3" onClick={e => e.stopPropagation()}><input type="checkbox" className="accent-[#e94560]" checked={schoolSel.isSelected(sch.school_id)} onChange={() => {}} onClick={e => { e.stopPropagation(); schoolSel.toggle(sch.school_id, { shift: e.shiftKey }); }} data-testid={`select-school-${sch.school_id}`} /></td>}
