@@ -254,19 +254,19 @@ export default function DataEntrySheet() {
       </div>
 
       <div className="grid xl:grid-cols-2 gap-2">
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-1.5 text-sm" data-testid="data-entry-open">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-1.5 text-sm whitespace-nowrap" data-testid="data-entry-open">
         <FolderOpen className="h-4 w-4 text-[#e94560]" />
-        <span className="font-semibold text-[var(--text-primary)]">Edit existing schools:</span>
+        <span className="font-semibold text-[var(--text-primary)]">Edit existing:</span>
         <input value={findQ} onChange={e => setFindQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && loadExisting()}
           placeholder="School name or city (blank = all)" title="Rows open here with their IDs — change any cell, then Save"
-          className="h-8 w-56 max-w-full px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
+          className="h-8 flex-1 min-w-[120px] px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
         <button type="button" onClick={loadExisting} disabled={loading} className="h-8 px-3 rounded-md bg-[#e94560] text-white font-medium disabled:opacity-50">
-          {loading ? 'Loading…' : 'Load into sheet'}
+          {loading ? 'Loading…' : 'Load'}
         </button>
       </div>
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-1.5 text-sm" data-testid="data-entry-bulk"
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-1.5 text-sm whitespace-nowrap" data-testid="data-entry-bulk"
         title="Tick rows with the checkbox on the left to apply only to those. Tags are added, never removed.">
-        <span className="font-semibold text-[var(--text-primary)]">Set for many rows:</span>
+        <span className="font-semibold text-[var(--text-primary)]">Set for many:</span>
         <select value={bulk.status} onChange={e => setBulk(b => ({ ...b, status: e.target.value }))}
           className="h-8 px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]">
           <option value="">Lead Status…</option>
@@ -274,9 +274,9 @@ export default function DataEntrySheet() {
         </select>
         <input value={bulk.tags} onChange={e => setBulk(b => ({ ...b, tags: e.target.value }))} placeholder="Tags — click to choose many"
           onFocus={e => openTags(e, 'bulk')} onBlur={() => setTagMenu(null)}
-          className="h-8 w-44 px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
+          className="h-8 flex-1 min-w-[120px] px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
         <button type="button" onClick={applyBulk} className="h-8 px-3 rounded-md bg-emerald-600 text-white font-medium">
-          Apply to {sel.size ? `${targets.length} ticked` : `all ${targets.length} filled`} row{targets.length === 1 ? '' : 's'}
+          Apply to {sel.size ? `${targets.length} ticked` : `all ${targets.length}`} row{targets.length === 1 ? '' : 's'}
         </button>
       </div>
       </div>
@@ -305,24 +305,24 @@ export default function DataEntrySheet() {
         <table className="text-sm border-collapse" style={{ minWidth: COLS.reduce((a, c) => a + c.w, 200) }}>
           <thead className="sticky top-0 z-10">
             <tr>
-              <th className="sticky left-0 z-20 bg-[var(--bg-secondary)] border border-[var(--border-color)]" />
+              <th className="sticky left-0 z-20 bg-[var(--bg-card)] border border-[var(--border-color)]" />
               <th colSpan={9} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-blue-100 text-blue-700">SCHOOL DETAILS</th>
               <th colSpan={5} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-purple-100 text-purple-700">CONTACT PERSON (optional)</th>
               <th colSpan={2} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-amber-100 text-amber-700">FOLLOW-UP (optional)</th>
-              <th className="bg-[var(--bg-secondary)] border border-[var(--border-color)]" />
+              <th className="bg-[var(--bg-card)] border border-[var(--border-color)]" />
             </tr>
             <tr>
-              <th className="sticky left-0 z-20 w-10 bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-muted)] text-xs">
+              <th className="sticky left-0 z-20 w-10 bg-[var(--bg-card)] border border-[var(--border-color)] text-[var(--text-muted)] text-xs">
                 <input type="checkbox" title="Tick all filled rows" checked={filled.length > 0 && filled.every(i => sel.has(i))}
                   onChange={e => setSel(e.target.checked ? new Set(filled) : new Set())} />
               </th>
               {COLS.map(c => (
                 <th key={c.key} style={{ minWidth: c.w }}
-                  className={`px-2 py-2 text-left text-xs font-semibold border border-[var(--border-color)] whitespace-nowrap ${c.auto ? 'bg-emerald-500/15 text-emerald-600' : 'bg-[var(--bg-secondary)] text-[var(--text-primary)]'}`}>
+                  className={`px-2 py-2 text-left text-xs font-semibold border border-[var(--border-color)] whitespace-nowrap ${c.auto ? 'bg-emerald-500/15 text-emerald-600' : 'bg-[var(--bg-card)] text-[var(--text-primary)]'}`}>
                   {c.label}{c.auto && <span className="ml-1 font-normal opacity-70">(auto)</span>}
                 </th>
               ))}
-              <th className="px-2 py-2 text-left text-xs font-semibold border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-primary)] min-w-[200px]">Result</th>
+              <th className="px-2 py-2 text-left text-xs font-semibold border border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-primary)] min-w-[200px]">Result</th>
             </tr>
           </thead>
           <tbody>
@@ -330,7 +330,7 @@ export default function DataEntrySheet() {
               const saved = !!row.school_id && !row._dirty;
               return (
                 <tr key={r} className={row._err ? 'bg-red-500/10' : saved ? 'bg-emerald-500/5' : ''}>
-                  <td className="sticky left-0 bg-[var(--bg-secondary)] border border-[var(--border-color)] text-center text-xs text-[var(--text-muted)] px-1 whitespace-nowrap">
+                  <td className="sticky left-0 z-[5] bg-[var(--bg-card)] border border-[var(--border-color)] text-center text-xs text-[var(--text-muted)] px-1 whitespace-nowrap">
                     <label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={sel.has(r)} onChange={() => toggleSel(r)} />{r + 1}</label>
                   </td>
                   {COLS.map(col => {
