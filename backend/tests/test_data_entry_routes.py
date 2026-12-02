@@ -129,3 +129,26 @@ def test_tags_added_and_lead_status_moves(db, monkeypatch):
 def test_unknown_status_is_row_error(db, monkeypatch):
     r = _save(ADMIN, [{"school_name": "S9", "status": "banana"}], monkeypatch)["results"][0]
     assert "Lead Status" in r["error"]
+
+
+def _existing(user, monkeypatch, q=""):
+    async def _me(_r):
+        return user
+    monkeypatch.setattr(de, "get_current_user", _me)
+    return _run(de.existing_rows(FakeRequest({}), q=q, limit=100))
+
+
+def test_existing_rows_load_scoped_and_round_trip(db, monkeypatch):
+    a = _save(REP, [{"school_name": "Lotus School", "city": "Agra", "name": "Mr L",
+                     "phone": "9000000004", "tags": "Hot", "status": "demo"}], monkeypatch)["results"][0]
+    mine = _existing(REP, monkeypatch)["rows"]
+    assert [r["school_name"] for r in mine] == ["Lotus School"]          # not "Other School"
+    r = mine[0]
+    assert (r["school_id"], r["contact_id"]) == (a["school_id"], a["contact_id"])
+    assert r["status"] == "demo" and r["tags"] == "Hot" and r["name"] == "Mr L"
+    assert len(_existing(ADMIN, monkeypatch)["rows"]) == 2
+    assert [x["school_name"] for x in _existing(ADMIN, monkeypatch, q="lotus")["rows"]] == ["Lotus School"]
+    # edit the loaded row and save back: same records, no duplicates
+    b = _save(REP, [{**r, "city": "Agra", "address": "New Road"}], monkeypatch)["results"][0]
+    assert b["error"] is None and b["school_id"] == a["school_id"]
+    assert _run(db.schools.count_documents({})) == 2 and _run(db.contacts.count_documents({})) == 1

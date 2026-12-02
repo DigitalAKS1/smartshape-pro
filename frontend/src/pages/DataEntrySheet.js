@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, Check, FileSpreadsheet, Plus, Save, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, FileSpreadsheet, FolderOpen, Plus, Save, Trash2, X } from 'lucide-react';
 import { dataEntry, lookups, tags as tagsApi } from '../lib/api';
 
 // Excel-style entry: one row = one school (+ optional contact). IDs are minted
@@ -56,6 +56,30 @@ export default function DataEntrySheet() {
   const [tagMenu, setTagMenu] = useState(null);          // {r: rowIndex | 'bulk', left, top}
   const [sel, setSel] = useState(() => new Set());       // selected row indexes
   const [bulk, setBulk] = useState({ status: '', tags: '' });
+  const [findQ, setFindQ] = useState('');
+  const [loading, setLoading] = useState(false);
+
+  // Bring existing schools into the sheet to correct them like Excel.
+  const loadExisting = async () => {
+    setLoading(true);
+    try {
+      const res = await dataEntry.existing(findQ.trim());
+      const got = res.data?.rows || [];
+      if (!got.length) { toast.info(findQ.trim() ? `No school found for “${findQ.trim()}”` : 'No schools found'); return; }
+      let added = 0;
+      setRows(rs => {
+        const id = (r) => `${r.school_id}|${r.contact_id || ''}`;
+        const have = new Set(rs.filter(r => r.school_id).map(id));
+        const fresh = got.filter(r => !have.has(id(r))).map(r => ({ ...r, _status: 'Loaded — edit and Save' }));
+        added = fresh.length;
+        const kept = rs.filter(r => r.school_id || hasData(r));
+        return [...fresh, ...kept, ...Array.from({ length: 5 }, blank)];
+      });
+      setSel(new Set());
+      setTimeout(() => toast.success(added ? `${added} row(s) loaded${res.data?.more ? ' (first 100 schools — search to narrow)' : ''}` : 'Already in the sheet'), 0);
+    } catch (e) { toast.error(e?.response?.data?.detail || 'Could not load schools'); }
+    finally { setLoading(false); }
+  };
   const refs = useRef({});
 
   useEffect(() => { lookups.getAll('school_category').then(r => setCats((r.data || []).map(x => x.name).filter(Boolean))).catch(() => {}); }, []);
@@ -205,6 +229,17 @@ export default function DataEntrySheet() {
         <span className="text-[var(--text-muted)]">Keys: Enter/↓ next row · Tab/→ next column · Ctrl+S save · Same School Name + City = same school (no duplicate)</span>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 text-sm" data-testid="data-entry-open">
+        <FolderOpen className="h-4 w-4 text-[#e94560]" />
+        <span className="font-semibold text-[var(--text-primary)]">Edit existing schools:</span>
+        <input value={findQ} onChange={e => setFindQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && loadExisting()}
+          placeholder="School name or city (blank = all my schools)"
+          className="h-8 w-72 max-w-full px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
+        <button type="button" onClick={loadExisting} disabled={loading} className="h-8 px-3 rounded-md bg-[#e94560] text-white font-medium disabled:opacity-50">
+          {loading ? 'Loading…' : 'Load into sheet'}
+        </button>
+        <span className="text-xs text-[var(--text-muted)]">Rows open here with their IDs — change any cell, then Save.</span>
+      </div>
       <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 text-sm" data-testid="data-entry-bulk">
         <span className="font-semibold text-[var(--text-primary)]">Set for many rows:</span>
         <select value={bulk.status} onChange={e => setBulk(b => ({ ...b, status: e.target.value }))}

@@ -7,6 +7,7 @@ normalising and audit snapshots are identical. A scoped (own-records) user may
 add a contact to an EXISTING school only if they can see that school, and never
 edits its fields or owner; new schools they create are assigned to them.
 """
+import re
 import uuid
 from datetime import datetime, timezone
 
@@ -149,3 +150,62 @@ async def save_rows(request: Request):
 
     saved = sum(1 for r in out if r["school_id"] and not r["error"])
     return {"results": out, "saved": saved, "errors": sum(1 for r in out if r["error"])}
+
+
+@router.get("/data-entry/existing")
+async def existing_rows(request: Request, q: str = "", limit: int = 100):
+    """Existing schools as sheet rows (one row per contact; a school with no
+    contact gets one row) so they can be corrected Excel-style and saved back by
+    ID. A scoped user only ever gets the schools they own."""
+    user = await get_current_user(request)
+    require_module(user, "leads", "read_write")
+    limit = max(1, min(int(limit or 100), 300))
+    query = {"is_deleted": {"$ne": True}, "school_id": {"$exists": True, "$ne": None}}
+    ands = []
+    if not sees_all(user, "leads"):
+        ands.append(crm._owner_clause(user.get("email", "")))
+    q = (q or "").strip()
+    if q:
+        rx = {"$regex": re.escape(q), "$options": "i"}
+        ands.append({"$or": [{"school_name": rx}, {"city": rx}, {"school_id": q}]})
+    if ands:
+        query["$and"] = ands
+    schools = await db.schools.find(query, {"_id": 0}).sort("school_name", 1).to_list(limit)
+    sids = [s["school_id"] for s in schools]
+    contacts = await db.contacts.find(
+        {"school_id": {"$in": sids}, "is_deleted": {"$ne": True}}, {"_id": 0}).to_list(limit * 5)
+    leads = await db.leads.find(
+        {"school_id": {"$in": sids}, "is_deleted": {"$ne": True}},
+        {"_id": 0, "school_id": 1, "stage": 1}).to_list(limit * 5)
+    stage = {}
+    for l in leads:
+        stage.setdefault(l["school_id"], l.get("stage") or "")
+    tag_name = {t["tag_id"]: t.get("name", "") async for t in db.tags.find({}, {"_id": 0, "tag_id": 1, "name": 1})}
+    by_school = {}
+    for c in contacts:
+        by_school.setdefault(c["school_id"], []).append(c)
+
+    def _tags(*docs):
+        seen = []
+        for d in docs:
+            for tid in (d or {}).get("tag_ids") or []:
+                n = tag_name.get(tid)
+                if n and n not in seen:
+                    seen.append(n)
+        return ", ".join(seen)
+
+    rows = []
+    for s in schools:
+        base = {"school_id": s["school_id"], "school_name": s.get("school_name", ""),
+                "school_category": s.get("school_category", ""), "address": s.get("address", ""),
+                "city": s.get("city", ""), "state": s.get("state", ""),
+                "pincode": str(s.get("pincode") or ""), "school_phone": str(s.get("phone") or ""),
+                "school_email": s.get("email", ""),
+                "status": stage.get(s["school_id"], "") if stage.get(s["school_id"]) in STAGES else ""}
+        people = by_school.get(s["school_id"]) or [None]
+        for c in people:
+            rows.append({**base, "contact_id": (c or {}).get("contact_id", ""),
+                         "name": (c or {}).get("name", ""), "designation": (c or {}).get("designation", ""),
+                         "phone": str((c or {}).get("phone") or ""), "email": (c or {}).get("email", ""),
+                         "tags": _tags(s, c)})
+    return {"rows": rows[:limit * 3], "schools": len(schools), "more": len(schools) >= limit}
