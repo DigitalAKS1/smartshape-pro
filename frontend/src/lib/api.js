@@ -885,8 +885,10 @@ export const adminAnalytics = {
   funnel: () => API.get('/admin/funnel'),
 };
 
+let todayInflight = null;
 export const todayActions = {
-  get: () => API.get('/today/actions'),
+  // one request even when several listeners ask at the same moment
+  get: () => (todayInflight || (todayInflight = API.get('/today/actions').finally(() => { todayInflight = null; }))),
   markDone: (data) => API.post('/today/mark-done', data),
 };
 

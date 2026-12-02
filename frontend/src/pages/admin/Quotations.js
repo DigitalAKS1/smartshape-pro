@@ -102,7 +102,7 @@ export default function Quotations() {
                         className="w-4 h-4 rounded border-[var(--border-color)] accent-[#e94560] cursor-pointer" />
                     </th>
                     {['Quote #', 'School / Contact', 'Amount', 'Status', 'Catalogue', 'Sent By', 'Actions'].map(h => (
-                      <th key={h} className="text-left px-4 py-3.5 text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider whitespace-nowrap">{h}</th>
+                      <th key={h} className={`text-left px-4 py-3.5 text-[11px] font-semibold text-[var(--text-muted)] uppercase tracking-wider whitespace-nowrap ${h === 'Actions' ? 'sticky right-0 bg-[var(--bg-primary)]' : ''}`}>{h}</th>
                     ))}
                   </tr>
                 </thead>

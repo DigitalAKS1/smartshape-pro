@@ -54,7 +54,7 @@ export function QuotationRow({
       <td className="px-4 py-3.5">
         <div className="flex items-center gap-2">
           <Link to={`/view-quotation/${quot.quotation_id}`}
-            className="font-mono text-sm font-bold text-[#e94560] hover:underline underline-offset-2">
+            className="font-mono text-sm font-bold text-[#e94560] hover:underline underline-offset-2 whitespace-nowrap">
             {quot.quote_number}
           </Link>
           {quot.version > 1 ? (
@@ -105,7 +105,7 @@ export function QuotationRow({
           </div>
         ) : <span className="text-xs text-[var(--text-muted)]">—</span>}
       </td>
-      <td className="px-4 py-3.5">
+      <td className="px-4 py-3.5 sticky right-0 bg-[var(--bg-card)] shadow-[-6px_0_8px_-6px_rgba(0,0,0,0.15)]">
         <div className="flex items-center gap-0.5">
           <Link to={`/view-quotation/${quot.quotation_id}`}
             className="w-8 h-8 rounded-lg flex items-center justify-center text-[var(--text-muted)] hover:text-[#e94560] hover:bg-[#e94560]/8 transition-colors" title="View">
