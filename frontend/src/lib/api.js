@@ -706,6 +706,7 @@ export const dataEntry = {
   save: (rows) => API.post('/data-entry/rows', { rows }),
   existing: (q, incomplete) => API.get('/data-entry/existing', { params: { q: q || '', limit: incomplete ? 300 : 100, incomplete: !!incomplete } }),
   incompleteSummary: () => API.get('/data-entry/incomplete/summary'),
+  markVerified: (schoolId) => API.post(`/data-entry/schools/${schoolId}/verified`),
   createIncompleteTasks: () => API.post('/data-entry/incomplete/create-tasks'),
 };
 

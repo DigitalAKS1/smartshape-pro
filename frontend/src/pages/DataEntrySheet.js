@@ -94,7 +94,7 @@ export default function DataEntrySheet() {
       setRows(rs => {
         const id = (r) => `${r.school_id}|${r.contact_id || ''}`;
         const have = new Set(rs.filter(r => r.school_id).map(id));
-        const fresh = got.filter(r => !have.has(id(r))).map(r => ({ ...r, _tags0: r.tags || '', _status0: r.status || '', _status: r.missing ? `Missing: ${r.missing}` : 'Loaded — edit and Save' }));
+        const fresh = got.filter(r => !have.has(id(r))).map(r => ({ ...r, _tags0: r.tags || '', _status0: r.status || '', _status: r.recheck ? `Recheck (auto-filled): ${r.recheck}${r.missing ? ` · Missing: ${r.missing}` : ''}` : r.missing ? `Missing: ${r.missing}` : 'Loaded — edit and Save' }));
         added = fresh.length;
         const kept = rs.filter(r => r.school_id || hasData(r));
         return [...fresh, ...kept, ...Array.from({ length: 5 }, blank)];
@@ -395,7 +395,7 @@ export default function DataEntrySheet() {
                     );
                   })}
                   <td className={`px-2 border border-[var(--border-color)] text-xs whitespace-nowrap ${row._err ? 'text-red-500' : 'text-emerald-600'}`}>
-                    {row._err ? `⚠ ${row._err}` : saved ? <span className={String(row._status || '').startsWith('Missing') ? 'text-amber-600' : ''}>{String(row._status || '').startsWith('Missing') ? '⚠' : '✓'} {row._status || 'Saved'}</span> : row._dirty ? <span className="text-amber-600">Edited — press Save</span> : hasData(row) ? <span className="text-[var(--text-muted)]">Not saved yet</span> : ''}
+                    {row._err ? `⚠ ${row._err}` : saved ? <span className={/^(Missing|Recheck)/.test(String(row._status || '')) ? 'text-amber-600' : ''}>{/^(Missing|Recheck)/.test(String(row._status || '')) ? '⚠' : '✓'} {row._status || 'Saved'}</span> : row._dirty ? <span className="text-amber-600">Edited — press Save</span> : hasData(row) ? <span className="text-[var(--text-muted)]">Not saved yet</span> : ''}
                     {!row.school_id && hasData(row) && (
                       <button type="button" onClick={() => removeRow(r)} title="Remove this row" className="ml-2 align-middle text-[var(--text-muted)] hover:text-red-500"><X className="h-3.5 w-3.5 inline" /></button>
                     )}

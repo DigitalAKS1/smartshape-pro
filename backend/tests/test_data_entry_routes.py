@@ -206,3 +206,19 @@ def test_saved_row_is_cleaned_and_backed_up(db, monkeypatch):
     assert _run(dq.clean_all(db))["changed"] >= 1
     assert _run(db.schools.find_one({"school_id": "w1"}))["state"] == "Uttar Pradesh"
     assert _run(dq.clean_all(db))["changed"] == 0
+
+
+def test_mark_verified_clears_recheck_and_is_scoped(db, monkeypatch):
+    _run(db.schools.insert_one({"school_id": "rc1", "school_name": "Auto", "assigned_to": REP["email"],
+                                "needs_recheck": True, "auto_filled": {"phone": "contact (Mr A)"}}))
+    async def _as_rep(_r):
+        return REP
+    monkeypatch.setattr(de, "get_current_user", _as_rep)
+    rows = _run(de.existing_rows(FakeRequest({}), q="Auto", limit=10))["rows"]
+    assert rows[0]["recheck"] == "phone"
+    assert _run(de.mark_school_verified("rc1", FakeRequest({})))["ok"] is True
+    s = _run(db.schools.find_one({"school_id": "rc1"}))
+    assert s["needs_recheck"] is False and s["verified_by"] == REP["email"]
+    with pytest.raises(HTTPException) as e:
+        _run(de.mark_school_verified("s_other", FakeRequest({})))
+    assert e.value.status_code == 403

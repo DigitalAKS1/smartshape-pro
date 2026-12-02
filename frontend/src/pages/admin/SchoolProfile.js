@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter, DialogD
 import { ExternalLink, Activity } from 'lucide-react';
 import { schoolSaveError } from '../../lib/crmErrors';
 import useSchoolProfile from '../../hooks/useSchoolProfile';
+import RecheckNotice from '../../components/school/RecheckNotice';
 import SchoolProfileHeader from '../../components/school/SchoolProfileHeader';
 import SchoolContactsSection from '../../components/school/SchoolContactsSection';
 import SchoolLeadsSection from '../../components/school/SchoolLeadsSection';
@@ -269,6 +270,7 @@ export default function SchoolProfile() {
 
       <div className={`min-h-screen ${tk.page}`}>
 
+        <RecheckNotice school={school} onDone={sp.reload} />
         <SchoolProfileHeader school={school} metrics={metrics} tk={tk} rv={rv} tagsList={tagsList} />
 
         {/* Tab Bar */}

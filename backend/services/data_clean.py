@@ -33,7 +33,9 @@ STATE_ALIAS.update({"wb": "West Bengal", "up": "Uttar Pradesh", "mp": "Madhya Pr
                     "jk": "Jammu and Kashmir", "jammukashmir": "Jammu and Kashmir",
                     "newdelhi": "Delhi", "nctofdelhi": "Delhi", "orissa": "Odisha",
                     "uttaranchal": "Uttarakhand", "pondicherry": "Puducherry",
-                    "madhyapradeshindia": "Madhya Pradesh"})
+                    "madhyapradeshindia": "Madhya Pradesh", "maharastra": "Maharashtra",
+                    "tamilnadu": "Tamil Nadu", "telengana": "Telangana", "chattisgarh": "Chhattisgarh",
+                    "uttrakhand": "Uttarakhand", "karnatka": "Karnataka", "rajsthan": "Rajasthan"})
 
 _CS = {
     "Uttar Pradesh": "Noida, Greater Noida, Ghaziabad, Lucknow, Kanpur, Agra, Bareilly, Moradabad, Meerut, Varanasi, Prayagraj, Allahabad, Gorakhpur, Aligarh, Mathura, Jhansi, Shahjahanpur, Unnao, Mau, Bahraich, Pilibhit, Kasganj, Saharanpur, Ayodhya",

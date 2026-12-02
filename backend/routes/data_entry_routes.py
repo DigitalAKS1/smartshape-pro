@@ -212,6 +212,7 @@ async def existing_rows(request: Request, q: str = "", limit: int = 100, incompl
                 "status": stage.get(s["school_id"], "") if stage.get(s["school_id"]) in STAGES else ""}
         people = by_school.get(s["school_id"]) or [None]
         base["missing"] = ", ".join(dq.missing_fields(s, bool(by_school.get(s["school_id"]))))
+        base["recheck"] = ", ".join(sorted((s.get("auto_filled") or {}))) if s.get("needs_recheck") else ""
         for c in people:
             rows.append({**base, "contact_id": (c or {}).get("contact_id", ""),
                          "name": (c or {}).get("name", ""), "designation": (c or {}).get("designation", ""),
@@ -240,3 +241,19 @@ async def incomplete_create_tasks(request: Request):
     user = await get_current_user(request)
     require_admin(user)
     return await dq.create_weekly_tasks(db)
+
+
+@router.post("/data-entry/schools/{school_id}/verified")
+async def mark_school_verified(school_id: str, request: Request):
+    """A person has rechecked the automatically filled details of this school."""
+    user = await get_current_user(request)
+    require_module(user, "leads", "read_write")
+    school = await db.schools.find_one({"school_id": school_id, "is_deleted": {"$ne": True}}, {"_id": 0})
+    if not school:
+        raise HTTPException(404, "School not found")
+    if not sees_all(user, "leads") and not await crm._user_can_access_school(user, school):
+        raise HTTPException(403, "This school belongs to another rep")
+    await db.schools.update_one({"school_id": school_id}, {"$set": {
+        "needs_recheck": False, "verified_by": user.get("email"),
+        "verified_at": datetime.now(timezone.utc).isoformat()}})
+    return {"ok": True}
