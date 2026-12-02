@@ -3,6 +3,7 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { ArrowLeft, Check, FileSpreadsheet, FolderOpen, Plus, Save, Trash2, X } from 'lucide-react';
 import { dataEntry, lookups, tags as tagsApi } from '../lib/api';
+import { useAuth } from '../contexts/AuthContext';
 
 // Excel-style entry: one row = one school (+ optional contact). IDs are minted
 // by the server on Save. A saved row stays editable in place: change a cell and
@@ -43,13 +44,21 @@ const DRAFT = 'dataEntryDraft.v1';
 const blank = () => ({});
 const hasData = (r) => EDIT.some(k => String(r[k] || '').trim());
 
-function loadDraft() {
-  try { const d = JSON.parse(localStorage.getItem(DRAFT)); if (Array.isArray(d) && d.length) return d; } catch {}
+// School-level cells: one school can sit on several rows (one per contact).
+const SCHOOL_CELLS = ['school_name', 'school_category', 'address', 'city', 'state', 'pincode', 'school_phone', 'school_email', 'status'];
+// Only what the user ADDED since load/save is sent, so re-saving a row never
+// copies a school's tags onto its contact (or the reverse).
+const newTags = (r) => { const had = splitTags(r._tags0).map(t => t.toLowerCase()); return splitTags(r.tags).filter(t => !had.includes(t.toLowerCase())).join(', '); };
+
+function loadDraft(key) {
+  try { const d = JSON.parse(localStorage.getItem(key)); if (Array.isArray(d) && d.length) return d; } catch {}
   return Array.from({ length: 20 }, blank);
 }
 
 export default function DataEntrySheet() {
-  const [rows, setRows] = useState(loadDraft);
+  const { user } = useAuth();
+  const draftKey = `${DRAFT}:${user?.email || ''}`;
+  const [rows, setRows] = useState(() => loadDraft(draftKey));
   const [cats, setCats] = useState([]);
   const [saving, setSaving] = useState(false);
   const [allTags, setAllTags] = useState([]);
@@ -70,7 +79,7 @@ export default function DataEntrySheet() {
       setRows(rs => {
         const id = (r) => `${r.school_id}|${r.contact_id || ''}`;
         const have = new Set(rs.filter(r => r.school_id).map(id));
-        const fresh = got.filter(r => !have.has(id(r))).map(r => ({ ...r, _status: 'Loaded — edit and Save' }));
+        const fresh = got.filter(r => !have.has(id(r))).map(r => ({ ...r, _tags0: r.tags || '', _status0: r.status || '', _status: 'Loaded — edit and Save' }));
         added = fresh.length;
         const kept = rs.filter(r => r.school_id || hasData(r));
         return [...fresh, ...kept, ...Array.from({ length: 5 }, blank)];
@@ -84,10 +93,17 @@ export default function DataEntrySheet() {
 
   useEffect(() => { lookups.getAll('school_category').then(r => setCats((r.data || []).map(x => x.name).filter(Boolean))).catch(() => {}); }, []);
   useEffect(() => { tagsApi.getAll().then(r => setAllTags((r.data?.tags || r.data || []).map(t => t.name).filter(Boolean))).catch(() => {}); }, []);
-  useEffect(() => { try { localStorage.setItem(DRAFT, JSON.stringify(rows)); } catch {} }, [rows]);
+  useEffect(() => { try { localStorage.setItem(draftKey, JSON.stringify(rows)); } catch {} }, [rows, draftKey]);
 
   const focus = (r, c) => { const el = refs.current[`${r}:${c}`]; if (el) { el.focus(); el.select?.(); } };
-  const setCell = (r, key, v) => setRows(rs => rs.map((row, i) => (i === r ? { ...row, [key]: v, _err: undefined, _dirty: !!row.school_id } : row)));
+  const setCell = (r, key, v) => setRows(rs => {
+    const sid = rs[r]?.school_id;
+    const shared = sid && SCHOOL_CELLS.includes(key);     // keep the school's other rows in step
+    return rs.map((row, i) => {
+      if (i === r) return { ...row, [key]: v, _err: undefined, _dirty: !!row.school_id };
+      return shared && row.school_id === sid ? { ...row, [key]: v } : row;
+    });
+  });
 
   const onKey = (e, r, c) => {
     const el = e.target;
@@ -133,7 +149,8 @@ export default function DataEntrySheet() {
       let saved = 0, errs = 0;
       for (let s = 0; s < pending.length; s += 200) {
         const chunk = pending.slice(s, s + 200);
-        const res = await dataEntry.save(chunk.map(({ r }) => ({ ...Object.fromEntries(EDIT.map(k => [k, r[k] || ''])), school_id: r.school_id || '', contact_id: r.contact_id || '' })));
+        const res = await dataEntry.save(chunk.map(({ r }) => ({ ...Object.fromEntries(EDIT.map(k => [k, r[k] || ''])), school_id: r.school_id || '', contact_id: r.contact_id || '',
+          tags: newTags(r), status: r.school_id && normStatus(r.status) === normStatus(r._status0) ? '' : normStatus(r.status) })));
         const results = res.data?.results || [];
         setRows(rs => {
           const out = [...rs];
@@ -141,7 +158,7 @@ export default function DataEntrySheet() {
             const x = results[j] || {};
             out[i] = x.error
               ? { ...out[i], _err: x.error }
-              : { ...out[i], _err: undefined, _dirty: false, school_id: x.school_id, contact_id: x.contact_id || out[i].contact_id || '',
+              : { ...out[i], _err: undefined, _dirty: false, _tags0: out[i].tags || '', _status0: out[i].status || '', school_id: x.school_id, contact_id: x.contact_id || out[i].contact_id || '',
                   _status: `School ${x.school_status || ''}${x.contact_status ? ` · Contact ${x.contact_status}` : ''}` };
           });
           return out;
