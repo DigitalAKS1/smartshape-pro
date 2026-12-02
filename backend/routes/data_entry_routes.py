@@ -7,6 +7,9 @@ normalising and audit snapshots are identical. A scoped (own-records) user may
 add a contact to an EXISTING school only if they can see that school, and never
 edits its fields or owner; new schools they create are assigned to them.
 """
+import uuid
+from datetime import datetime, timezone
+
 from fastapi import APIRouter, HTTPException, Request
 
 from auth_utils import get_current_user
@@ -21,15 +24,55 @@ MAX_ROWS = 200
 SCHOOL_KEYS = ("school_name", "school_category", "address", "city", "state", "pincode",
                "school_phone", "school_email")
 CONTACT_KEYS = ("name", "designation", "phone", "email")
+EXTRA_KEYS = ("status", "tags")          # applied here, never sent to commit_row
+STAGES = ("new", "contacted", "demo", "quoted", "negotiation")
 
 
 def _clean(row: dict) -> dict:
-    out = {k: str(row.get(k) or "").strip() for k in SCHOOL_KEYS + CONTACT_KEYS}
+    out = {k: str(row.get(k) or "").strip() for k in SCHOOL_KEYS + CONTACT_KEYS + EXTRA_KEYS}
     # ids come back from an already-saved row being corrected in the sheet
     for k in ("school_id", "contact_id"):
         v = str(row.get(k) or "").strip()
         out[k] = v if ie.valid_supplied_id(v) else ""
     return out
+
+
+async def _apply_tags_status(user: dict, row: dict, sid: str, cid):
+    """Tags are ADDED (never removed) to the school and its contact; Lead Status
+    moves the school's lead (creating one if the school has none) with the same
+    pipeline_history entry the CRM's bulk-stage writes. Returns an error or None."""
+    names = ie.parse_tag_cell(row["tags"])
+    if names:
+        ids = await crm.resolve_tags(db, names, user.get("email", ""))
+        if ids:
+            add = {"$addToSet": {"tag_ids": {"$each": ids}}}
+            await db.schools.update_one({"school_id": sid}, add)
+            if cid:
+                await db.contacts.update_one({"contact_id": cid}, add)
+    stage = row["status"].lower()
+    if not stage:
+        return None
+    if stage not in STAGES:
+        return f"Lead Status must be one of: {', '.join(s.title() for s in STAGES)}"
+    now = datetime.now(timezone.utc).isoformat()
+    lead = await db.leads.find_one({"school_id": sid, "is_deleted": {"$ne": True}})
+    if lead:
+        if lead.get("stage") != stage:
+            await db.leads.update_one({"lead_id": lead["lead_id"]}, {
+                "$set": {"stage": stage, "updated_at": now, "last_activity_date": now},
+                "$push": {"pipeline_history": {
+                    "from_stage": lead.get("stage"), "to_stage": stage, "at": now,
+                    "by_email": user.get("email"), "by_name": user.get("name", user.get("email"))}}})
+        return None
+    school = await db.schools.find_one({"school_id": sid}, {"_id": 0}) or {}
+    await db.leads.insert_one({
+        "lead_id": f"lead_{uuid.uuid4().hex[:12]}", "school_id": sid, "contact_id": cid,
+        "company_name": school.get("school_name", row["school_name"]), "stage": stage,
+        "assigned_to": school.get("assigned_to") or user.get("email"),
+        "assigned_name": school.get("assigned_name") or user.get("name"),
+        "source": "data_entry", "created_by": user.get("email"),
+        "created_at": now, "updated_at": now, "is_deleted": False})
+    return None
 
 
 @router.post("/data-entry/rows")
@@ -63,7 +106,7 @@ async def save_rows(request: Request):
                 res["error"] = f"{match['candidates']} schools with this name — add City to pick one"
                 out.append(res)
                 continue
-            keyed = {k: v for k, v in row.items() if v}
+            keyed = {k: v for k, v in row.items() if v and k not in EXTRA_KEYS}
             if match["action"] == "update":
                 school = await db.schools.find_one({"school_id": match["school_id"]}, {"_id": 0})
                 if not all_access:
@@ -96,6 +139,8 @@ async def save_rows(request: Request):
                 res.update(school_id=r.get("school_id"), contact_id=r.get("contact_id"),
                            school_status="new" if match["action"] == "create" else "existing",
                            contact_status={"create": "new", "update": "existing"}.get(r.get("contact_action")))
+            if not res["error"] and res["school_id"] and (row["tags"] or row["status"]):
+                res["error"] = await _apply_tags_status(user, row, res["school_id"], res["contact_id"])
         except HTTPException:
             raise
         except Exception as e:   # one bad row never sinks the batch

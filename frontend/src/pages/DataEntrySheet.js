@@ -1,8 +1,8 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, FileSpreadsheet, Plus, Save, Trash2, X } from 'lucide-react';
-import { dataEntry, lookups } from '../lib/api';
+import { ArrowLeft, Check, FileSpreadsheet, Plus, Save, Trash2, X } from 'lucide-react';
+import { dataEntry, lookups, tags as tagsApi } from '../lib/api';
 
 // Excel-style entry: one row = one school (+ optional contact). IDs are minted
 // by the server on Save. A saved row stays editable in place: change a cell and
@@ -22,7 +22,22 @@ const COLS = [
   { key: 'designation', label: 'Designation', w: 120, eg: 'Principal' },
   { key: 'phone', label: 'Mobile', w: 120, eg: '9876543210', check: v => v.replace(/\D/g, '').length >= 10 || 'Mobile should have 10 digits' },
   { key: 'email', label: 'Email', w: 170, eg: 'name@school.in', check: v => /^\S+@\S+\.\S+$/.test(v) || 'Email looks wrong' },
+  { key: 'status', label: 'Lead Status', w: 130, type: 'select' },
+  { key: 'tags', label: 'Tags (many)', w: 220, type: 'tags', eg: 'click to choose…' },
 ];
+const STATUSES = [['new', 'New'], ['contacted', 'Contacted'], ['demo', 'Demo'], ['quoted', 'Quoted'], ['negotiation', 'Negotiation']];
+const STATUS_TINT = { new: 'text-blue-600', contacted: 'text-cyan-600', demo: 'text-purple-600', quoted: 'text-yellow-600', negotiation: 'text-orange-600' };
+const normStatus = (v) => { const t = String(v || '').trim().toLowerCase(); return STATUSES.some(([id]) => id === t) ? t : ''; };
+const splitTags = (v) => [...new Set(String(v || '').split(',').map(t => t.trim()).filter(Boolean))];
+const hasTag = (v, name) => splitTags(v).some(t => t.toLowerCase() === name.toLowerCase());
+// Tick/untick one tag in a comma list; a half-typed last word is replaced by the pick.
+const toggleTag = (v, name, all) => {
+  let list = splitTags(v);
+  if (hasTag(v, name)) return list.filter(t => t.toLowerCase() !== name.toLowerCase()).join(', ');
+  const last = list[list.length - 1];
+  if (last && !all.some(t => t.toLowerCase() === last.toLowerCase()) && name.toLowerCase().includes(last.toLowerCase())) list = list.slice(0, -1);
+  return [...list, name].join(', ');
+};
 const EDIT = COLS.filter(c => !c.auto).map(c => c.key);
 const DRAFT = 'dataEntryDraft.v1';
 const blank = () => ({});
@@ -37,9 +52,14 @@ export default function DataEntrySheet() {
   const [rows, setRows] = useState(loadDraft);
   const [cats, setCats] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [allTags, setAllTags] = useState([]);
+  const [tagMenu, setTagMenu] = useState(null);          // {r: rowIndex | 'bulk', left, top}
+  const [sel, setSel] = useState(() => new Set());       // selected row indexes
+  const [bulk, setBulk] = useState({ status: '', tags: '' });
   const refs = useRef({});
 
   useEffect(() => { lookups.getAll('school_category').then(r => setCats((r.data || []).map(x => x.name).filter(Boolean))).catch(() => {}); }, []);
+  useEffect(() => { tagsApi.getAll().then(r => setAllTags((r.data?.tags || r.data || []).map(t => t.name).filter(Boolean))).catch(() => {}); }, []);
   useEffect(() => { try { localStorage.setItem(DRAFT, JSON.stringify(rows)); } catch {} }, [rows]);
 
   const focus = (r, c) => { const el = refs.current[`${r}:${c}`]; if (el) { el.focus(); el.select?.(); } };
@@ -49,6 +69,7 @@ export default function DataEntrySheet() {
     const el = e.target;
     const atStart = el.selectionStart === 0 && el.selectionEnd === 0;
     const atEnd = el.selectionStart === el.value.length;
+    if (el.tagName === 'SELECT' && e.key !== 'Enter') return;      // arrows change the choice
     if (e.key === 'Enter' || e.key === 'ArrowDown') {
       e.preventDefault();
       if (r === rows.length - 1) setRows(rs => [...rs, blank()]);
@@ -71,7 +92,7 @@ export default function DataEntrySheet() {
         const row = out[r + i];
         if (row.school_id) return;                       // never overwrite saved rows
         const next = { ...row, _err: undefined };
-        cells.forEach((v, j) => { const k = EDIT[c + j]; if (k) next[k] = v.trim(); });
+        cells.forEach((v, j) => { const k = EDIT[c + j]; if (k) next[k] = k === 'status' ? normStatus(v) : v.trim(); });
         out[r + i] = next;
       });
       return out;
@@ -117,6 +138,30 @@ export default function DataEntrySheet() {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
+  const openTags = (e, r) => { const b = e.target.getBoundingClientRect(); setTagMenu({ r, left: Math.min(b.left, window.innerWidth - 270), top: b.bottom + 2 }); };
+  const menuValue = tagMenu ? (tagMenu.r === 'bulk' ? bulk.tags : rows[tagMenu.r]?.tags) || '' : '';
+  const pickTag = (name) => {
+    if (tagMenu.r === 'bulk') setBulk(b => ({ ...b, tags: toggleTag(b.tags, name, allTags) }));
+    else setCell(tagMenu.r, 'tags', toggleTag(rows[tagMenu.r]?.tags, name, allTags));
+  };
+  const menuWord = (() => { const l = menuValue.split(',').pop().trim().toLowerCase(); return l && !allTags.some(t => t.toLowerCase() === l) ? l : ''; })();
+  const menuTags = menuWord ? allTags.filter(t => t.toLowerCase().includes(menuWord)) : allTags;
+
+  // Set status / add tags on many rows in one go: ticked rows, else every filled row.
+  const filled = rows.map((r, i) => (hasData(r) ? i : -1)).filter(i => i >= 0);
+  const targets = sel.size ? [...sel].filter(i => filled.includes(i)) : filled;
+  const toggleSel = (i) => setSel(s => { const n = new Set(s); if (n.has(i)) n.delete(i); else n.add(i); return n; });
+  const applyBulk = () => {
+    if (!targets.length) { toast.info('Fill some rows first'); return; }
+    if (!bulk.status && !bulk.tags.trim()) { toast.info('Choose a status or tags to apply'); return; }
+    setRows(rs => rs.map((row, i) => (targets.includes(i) ? {
+      ...row, _err: undefined, _dirty: !!row.school_id,
+      status: bulk.status || row.status,
+      tags: splitTags([row.tags, bulk.tags].filter(Boolean).join(',')).join(', '),
+    } : row)));
+    toast.success(`Applied to ${targets.length} row(s) — press Save`);
+    setSel(new Set());
+  };
   const removeRow = (r) => setRows(rs => (rs.length > 1 ? rs.filter((_, i) => i !== r) : [blank()]));
   const errCount = rows.filter(r => r._err).length;
 
@@ -145,7 +190,7 @@ export default function DataEntrySheet() {
       </div>
       <div className="grid sm:grid-cols-3 gap-2 text-sm">
         {[['1', 'Type or paste', 'One row = one school. Copy rows from Excel and paste in any cell.'],
-          ['2', 'Press Save', 'Only School Name is compulsory. Contact person is optional.'],
+          ['2', 'Press Save', 'Only School Name is compulsory. Contact, Lead Status and Tags are optional.'],
           ['3', 'IDs come automatically', 'Green School ID & Contact ID appear. To correct a saved row, just type in it and Save again.']].map(([n, t, d]) => (
           <div key={n} className="flex gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] p-2.5">
             <span className="h-6 w-6 shrink-0 rounded-full bg-[#e94560] text-white text-xs font-bold flex items-center justify-center">{n}</span>
@@ -160,25 +205,64 @@ export default function DataEntrySheet() {
         <span className="text-[var(--text-muted)]">Keys: Enter/↓ next row · Tab/→ next column · Ctrl+S save · Same School Name + City = same school (no duplicate)</span>
       </div>
 
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 text-sm" data-testid="data-entry-bulk">
+        <span className="font-semibold text-[var(--text-primary)]">Set for many rows:</span>
+        <select value={bulk.status} onChange={e => setBulk(b => ({ ...b, status: e.target.value }))}
+          className="h-8 px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]">
+          <option value="">Lead Status…</option>
+          {STATUSES.map(([id, l]) => <option key={id} value={id}>{l}</option>)}
+        </select>
+        <input value={bulk.tags} onChange={e => setBulk(b => ({ ...b, tags: e.target.value }))} placeholder="Tags — click to choose many"
+          onFocus={e => openTags(e, 'bulk')} onBlur={() => setTagMenu(null)}
+          className="h-8 w-64 px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
+        <button type="button" onClick={applyBulk} className="h-8 px-3 rounded-md bg-emerald-600 text-white font-medium">
+          Apply to {sel.size ? `${targets.length} ticked` : `all ${targets.length} filled`} row{targets.length === 1 ? '' : 's'}
+        </button>
+        <span className="text-xs text-[var(--text-muted)]">Tick rows with the checkbox on the left to apply only to those. Tags are added, never removed.</span>
+      </div>
+
+      {tagMenu && (
+        <div style={{ position: 'fixed', left: tagMenu.left, top: tagMenu.top, zIndex: 60 }} onMouseDown={e => e.preventDefault()}
+          className="w-64 max-h-64 overflow-auto rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] shadow-xl p-1 text-sm">
+          {menuTags.length === 0 && (
+            <div className="px-2 py-2 text-xs text-[var(--text-muted)]">{menuWord ? `New tag “${menuWord}” will be created on Save. Use a comma for the next tag.` : 'No tags yet — type a name; it is created on Save.'}</div>
+          )}
+          {menuTags.map(t => {
+            const on = hasTag(menuValue, t);
+            return (
+              <button key={t} type="button" onClick={() => pickTag(t)}
+                className={`w-full flex items-center gap-2 px-2 py-1.5 rounded-md text-left hover:bg-[var(--bg-hover)] ${on ? 'text-[#e94560] font-medium' : 'text-[var(--text-primary)]'}`}>
+                <span className={`h-4 w-4 shrink-0 rounded border flex items-center justify-center ${on ? 'bg-[#e94560] border-[#e94560]' : 'border-[var(--border-color)]'}`}>{on && <Check className="h-3 w-3 text-white" />}</span>
+                {t}
+              </button>
+            );
+          })}
+        </div>
+      )}
+
       <datalist id="de-cat">{cats.map(c => <option key={c} value={c} />)}</datalist>
-      <div className="overflow-auto border border-[var(--border-color)] rounded-lg max-h-[calc(100vh-220px)]">
+      <div onScroll={() => tagMenu && tagMenu.r !== 'bulk' && setTagMenu(null)} className="overflow-auto border border-[var(--border-color)] rounded-lg max-h-[calc(100vh-220px)]">
         <table className="text-sm border-collapse" style={{ minWidth: COLS.reduce((a, c) => a + c.w, 200) }}>
           <thead className="sticky top-0 z-10">
             <tr>
               <th className="sticky left-0 z-20 bg-[var(--bg-secondary)] border border-[var(--border-color)]" />
               <th colSpan={9} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-blue-100 text-blue-700">SCHOOL DETAILS</th>
               <th colSpan={5} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-purple-100 text-purple-700">CONTACT PERSON (optional)</th>
+              <th colSpan={2} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-amber-100 text-amber-700">FOLLOW-UP (optional)</th>
               <th className="bg-[var(--bg-secondary)] border border-[var(--border-color)]" />
             </tr>
             <tr>
-              <th className="sticky left-0 z-20 w-10 bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-muted)] text-xs">#</th>
+              <th className="sticky left-0 z-20 w-10 bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-muted)] text-xs">
+                <input type="checkbox" title="Tick all filled rows" checked={filled.length > 0 && filled.every(i => sel.has(i))}
+                  onChange={e => setSel(e.target.checked ? new Set(filled) : new Set())} />
+              </th>
               {COLS.map(c => (
                 <th key={c.key} style={{ minWidth: c.w }}
                   className={`px-2 py-2 text-left text-xs font-semibold border border-[var(--border-color)] whitespace-nowrap ${c.auto ? 'bg-emerald-500/15 text-emerald-600' : 'bg-[var(--bg-secondary)] text-[var(--text-primary)]'}`}>
                   {c.label}{c.auto && <span className="ml-1 font-normal opacity-70">(auto)</span>}
                 </th>
               ))}
-              <th className="px-2 py-2 text-left text-xs font-semibold border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-primary)] min-w-[200px]">Status</th>
+              <th className="px-2 py-2 text-left text-xs font-semibold border border-[var(--border-color)] bg-[var(--bg-secondary)] text-[var(--text-primary)] min-w-[200px]">Result</th>
             </tr>
           </thead>
           <tbody>
@@ -186,7 +270,9 @@ export default function DataEntrySheet() {
               const saved = !!row.school_id && !row._dirty;
               return (
                 <tr key={r} className={row._err ? 'bg-red-500/10' : saved ? 'bg-emerald-500/5' : ''}>
-                  <td className="sticky left-0 bg-[var(--bg-secondary)] border border-[var(--border-color)] text-center text-xs text-[var(--text-muted)]">{r + 1}</td>
+                  <td className="sticky left-0 bg-[var(--bg-secondary)] border border-[var(--border-color)] text-center text-xs text-[var(--text-muted)] px-1 whitespace-nowrap">
+                    <label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={sel.has(r)} onChange={() => toggleSel(r)} />{r + 1}</label>
+                  </td>
                   {COLS.map(col => {
                     if (col.auto) {
                       return (
@@ -204,14 +290,25 @@ export default function DataEntrySheet() {
                     return (
                       <td key={col.key} title={bad !== true ? bad : need ? 'School Name is required' : undefined}
                         className={`p-0 border border-[var(--border-color)] ${bad !== true ? 'bg-amber-400/25' : need ? 'bg-red-500/20' : ''}`}>
+                        {col.type === 'select' ? (
+                          <select ref={el => { refs.current[`${r}:${c}`] = el; }} value={normStatus(row.status)}
+                            onChange={e => setCell(r, 'status', e.target.value)} onKeyDown={e => onKey(e, r, c)}
+                            className={`w-full h-9 px-1 bg-transparent outline-none focus:ring-2 focus:ring-inset focus:ring-[#e94560] font-medium ${STATUS_TINT[normStatus(row.status)] || 'text-[var(--text-muted)]'}`}>
+                            <option value="">—</option>
+                            {STATUSES.map(([id, l]) => <option key={id} value={id}>{l}</option>)}
+                          </select>
+                        ) : (
                         <input
                           ref={el => { refs.current[`${r}:${c}`] = el; }}
                           value={row[col.key] || ''} list={col.list}
+                          onFocus={col.type === 'tags' ? (e => openTags(e, r)) : undefined}
+                          onBlur={col.type === 'tags' ? (() => setTagMenu(null)) : undefined}
                           placeholder={r === 0 ? col.eg : undefined}
                           onChange={e => setCell(r, col.key, e.target.value)}
                           onKeyDown={e => onKey(e, r, c)} onPaste={e => onPaste(e, r, c)}
                           className="w-full h-9 px-2 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:opacity-50 outline-none focus:ring-2 focus:ring-inset focus:ring-[#e94560]"
                         />
+                        )}
                       </td>
                     );
                   })}

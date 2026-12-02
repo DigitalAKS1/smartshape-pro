@@ -104,3 +104,28 @@ def test_saved_row_can_be_corrected_in_place(db, monkeypatch):
     assert s["assigned_to"] == REP["email"]
     assert _run(db.contacts.count_documents({})) == 1
     assert _run(db.contacts.find_one({"contact_id": a["contact_id"]}))["designation"] == "Principal"
+
+
+def test_tags_added_and_lead_status_moves(db, monkeypatch):
+    row = {"school_name": "Tag School", "city": "Kota", "name": "Mr T", "phone": "9000000003",
+           "tags": "Hot, GSLC 2026", "status": "Contacted"}
+    a = _save(ADMIN, [row], monkeypatch)["results"][0]
+    assert a["error"] is None
+    s = _run(db.schools.find_one({"school_id": a["school_id"]}))
+    c = _run(db.contacts.find_one({"contact_id": a["contact_id"]}))
+    assert len(s["tag_ids"]) == 2 and sorted(c["tag_ids"]) == sorted(s["tag_ids"])
+    lead = _run(db.leads.find_one({"school_id": a["school_id"]}))
+    assert lead["stage"] == "contacted"
+    # correct the row: one more tag, new status → tags union, same lead moves with history
+    b = _save(ADMIN, [{**row, "tags": "VIP", "status": "demo", "school_id": a["school_id"],
+                       "contact_id": a["contact_id"]}], monkeypatch)["results"][0]
+    assert b["error"] is None
+    assert len(_run(db.schools.find_one({"school_id": a["school_id"]}))["tag_ids"]) == 3
+    assert _run(db.leads.count_documents({})) == 1
+    lead = _run(db.leads.find_one({"school_id": a["school_id"]}))
+    assert lead["stage"] == "demo" and lead["pipeline_history"][-1]["from_stage"] == "contacted"
+
+
+def test_unknown_status_is_row_error(db, monkeypatch):
+    r = _save(ADMIN, [{"school_name": "S9", "status": "banana"}], monkeypatch)["results"][0]
+    assert "Lead Status" in r["error"]
