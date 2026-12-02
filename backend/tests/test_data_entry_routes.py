@@ -189,3 +189,20 @@ def test_weekly_incomplete_task_one_per_owner_and_refreshes(db, monkeypatch):
     rows = _run(de.existing_rows(FakeRequest({}), q="", limit=100, incomplete=True))["rows"]
     assert sorted(x["school_name"] for x in rows) == ["Half", "New Half"]
     assert "Pincode" in rows[0]["missing"]
+
+
+def test_saved_row_is_cleaned_and_backed_up(db, monkeypatch):
+    import services.data_quality as dq
+    dq._CTX.update(at=0.0, ctx=None)
+    a = _save(ADMIN, [{"school_name": "GREEN VALLEY SCHOOL",
+                       "address": "Sector 62, Noida, UP - 201 301,"}], monkeypatch)["results"][0]
+    s = _run(db.schools.find_one({"school_id": a["school_id"]}))
+    assert (s["city"], s["state"], s["pincode"]) == ("Noida", "Uttar Pradesh", "201301")
+    assert s["school_name"] == "Green Valley School"
+    b = _run(db.audit_backup.find_one({"kind": "school_pre_cleanup", "school_id": a["school_id"]}))
+    assert b["before"]["school_name"] == "GREEN VALLEY SCHOOL" and b["run_id"] == "entry"
+    # weekly sweep: tidies what other screens wrote, and a second run changes nothing
+    _run(db.schools.insert_one({"school_id": "w1", "school_name": "W School", "city": "LUCKNOW", "state": "up"}))
+    assert _run(dq.clean_all(db))["changed"] >= 1
+    assert _run(db.schools.find_one({"school_id": "w1"}))["state"] == "Uttar Pradesh"
+    assert _run(dq.clean_all(db))["changed"] == 0

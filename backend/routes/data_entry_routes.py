@@ -141,6 +141,11 @@ async def save_rows(request: Request):
                 res.update(school_id=r.get("school_id"), contact_id=r.get("contact_id"),
                            school_status="new" if match["action"] == "create" else "existing",
                            contact_status={"create": "new", "update": "existing"}.get(r.get("contact_action")))
+            if not res["error"] and res["school_id"]:
+                try:      # pincode / city / state out of the address, official spellings
+                    await dq.clean_one(db, res["school_id"])
+                except Exception:
+                    pass
             if not res["error"] and res["school_id"] and (row["tags"] or row["status"]):
                 res["error"] = await _apply_tags_status(user, row, res["school_id"], res["contact_id"])
         except HTTPException:

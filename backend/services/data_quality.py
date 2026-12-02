@@ -6,8 +6,11 @@ single task listing their incomplete schools; while last week's task is still
 pending it is refreshed in place instead of a second one being created.
 Unassigned schools go to the admin.
 """
+import time
 import uuid
 from datetime import date, datetime, timedelta, timezone
+
+from services.data_clean import build_ctx, clean_school
 
 REQUIRED = (("address", "Address"), ("city", "City"), ("state", "State"),
             ("pincode", "Pincode"), ("phone", "School Phone"))
@@ -126,3 +129,51 @@ async def create_weekly_tasks(db, base_url: str = "https://app.smartshape.in", t
             "last_outcome": None, "submissions": [], "reassignment_count": 0, "created_at": now})
         res["created"] += 1
     return res
+
+
+# ───────────── automatic clean-up (rules live in services/data_clean.py) ─────────────
+_CTX = {"at": 0.0, "ctx": None}
+_CTX_FIELDS = {"_id": 0, "city": 1, "state": 1, "pincode": 1}
+_CLEAN_FIELDS = {"_id": 0, "school_id": 1, "school_name": 1, "address": 1, "city": 1,
+                 "state": 1, "pincode": 1}
+
+
+async def _ctx(db, fresh: bool = False) -> dict:
+    """City spellings / city→state / pincode→city learnt from all schools; cached 10 min."""
+    if fresh or not _CTX["ctx"] or time.time() - _CTX["at"] > 600:
+        docs = [s async for s in db.schools.find({"is_deleted": {"$ne": True}}, _CTX_FIELDS)]
+        _CTX.update(at=time.time(), ctx=build_ctx(docs))
+    return _CTX["ctx"]
+
+
+async def _apply(db, school: dict, ctx: dict, run_id: str, now: str) -> bool:
+    ch = clean_school(school, ctx)
+    if not ch:
+        return False
+    why = ch.pop("_why")
+    await db.audit_backup.insert_one({
+        "kind": "school_pre_cleanup", "run_id": run_id, "school_id": school["school_id"],
+        "before": {f: school.get(f) for f in ch}, "after": dict(ch), "why": why, "at": now})
+    await db.schools.update_one({"school_id": school["school_id"]},
+                                {"$set": {**ch, "data_cleaned_at": now}})
+    return True
+
+
+async def clean_one(db, school_id: str) -> bool:
+    """Tidy one school right after it is saved (pincode/city/state from its address…)."""
+    s = await db.schools.find_one({"school_id": school_id, "is_deleted": {"$ne": True}}, _CLEAN_FIELDS)
+    if not s:
+        return False
+    return await _apply(db, s, await _ctx(db), "entry", datetime.now(timezone.utc).isoformat())
+
+
+async def clean_all(db) -> dict:
+    """Sweep every school (weekly, before the incomplete-data tasks). Every change
+    is backed up in audit_backup under one run_id."""
+    ctx = await _ctx(db, fresh=True)
+    now = datetime.now(timezone.utc).isoformat()
+    run_id = "clean_" + now[:19].replace("-", "").replace(":", "")
+    changed = 0
+    async for s in db.schools.find({"is_deleted": {"$ne": True}, "school_id": {"$nin": [None, ""]}}, _CLEAN_FIELDS):
+        changed += await _apply(db, s, ctx, run_id, now)
+    return {"run_id": run_id, "changed": changed}

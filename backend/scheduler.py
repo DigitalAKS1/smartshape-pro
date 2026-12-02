@@ -2144,7 +2144,8 @@ async def data_quality_task_loop():
                     and now_ist.weekday() == 0 and now_ist.strftime("%H:%M") >= "09:30"):
                 await db.settings.update_one({"type": "data_quality_task"},
                                              {"$set": {"last_week": week}}, upsert=True)
-                from services.data_quality import create_weekly_tasks
+                from services.data_quality import clean_all, create_weekly_tasks
+                log.info(f"[data-quality] weekly clean-up: {await clean_all(db)}")
                 res = await create_weekly_tasks(db, today=now_ist.date())
                 log.info(f"[data-quality] weekly tasks: {res}")
         except Exception as exc:
