@@ -1,9 +1,10 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, Check, FileSpreadsheet, FolderOpen, Plus, Save, Trash2, X } from 'lucide-react';
+import { ArrowLeft, Check, FileSpreadsheet, FolderOpen, HelpCircle, Plus, Save, Trash2, X } from 'lucide-react';
 import { dataEntry, lookups, tags as tagsApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
+import AdminLayout from '../components/layouts/AdminLayout';
 
 // Excel-style entry: one row = one school (+ optional contact). IDs are minted
 // by the server on Save. A saved row stays editable in place: change a cell and
@@ -66,6 +67,8 @@ export default function DataEntrySheet() {
   const [sel, setSel] = useState(() => new Set());       // selected row indexes
   const [bulk, setBulk] = useState({ status: '', tags: '' });
   const [findQ, setFindQ] = useState('');
+  const [help, setHelp] = useState(() => { try { return localStorage.getItem('dataEntryHelp') !== '0'; } catch { return true; } });
+  const toggleHelp = () => setHelp(h => { try { localStorage.setItem('dataEntryHelp', h ? '0' : '1'); } catch {} return !h; });
   const [loading, setLoading] = useState(false);
 
   // Bring existing schools into the sheet to correct them like Excel.
@@ -213,7 +216,8 @@ export default function DataEntrySheet() {
   const btn = 'inline-flex items-center gap-1.5 h-9 px-3 rounded-lg text-sm font-medium border border-[var(--border-color)] text-[var(--text-secondary)] hover:border-[#e94560]/50';
 
   return (
-    <div className="p-4 md:p-6 space-y-3" data-testid="data-entry-page">
+    <AdminLayout>
+    <div className="space-y-2" data-testid="data-entry-page">
       <div className="flex flex-wrap items-center gap-2">
         <Link to="/leads" className="text-[var(--text-muted)] hover:text-[#e94560]" title="Back to CRM"><ArrowLeft className="h-5 w-5" /></Link>
         <FileSpreadsheet className="h-6 w-6 text-[#e94560]" />
@@ -221,6 +225,7 @@ export default function DataEntrySheet() {
           <h1 className="text-xl font-semibold text-[var(--text-primary)] leading-tight">Data Entry Sheet</h1>
           <div className="text-xs text-[var(--text-muted)]">Add many schools and contacts quickly — just like Excel</div>
         </div>
+        <button className={btn} onClick={toggleHelp} title="How this sheet works"><HelpCircle className="h-4 w-4" /> {help ? 'Hide help' : 'Help'}</button>
         <button className={btn} onClick={() => setRows(rs => [...rs, ...Array.from({ length: 10 }, blank)])}><Plus className="h-4 w-4" /> 10 rows</button>
         {savedCount > 0 && <button className={btn} onClick={clearSaved}>Remove saved ({savedCount})</button>}
         <button className={btn} onClick={clearAll}><Trash2 className="h-4 w-4" /> Clear sheet</button>
@@ -229,6 +234,7 @@ export default function DataEntrySheet() {
           <Save className="h-4 w-4" /> {saving ? 'Saving…' : pending.length ? `Save ${pending.length} row${pending.length > 1 ? 's' : ''}` : 'Save'}
         </button>
       </div>
+      {help && (
       <div className="grid sm:grid-cols-3 gap-2 text-sm">
         {[['1', 'Type or paste', 'One row = one school. Copy rows from Excel and paste in any cell.'],
           ['2', 'Press Save', 'Only School Name is compulsory. Contact, Lead Status and Tags are optional.'],
@@ -239,25 +245,27 @@ export default function DataEntrySheet() {
           </div>
         ))}
       </div>
+      )}
       <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
         <span><b>{pending.length}</b> ready to save</span>
         <span className="text-emerald-600"><b>{savedCount}</b> saved</span>
         {errCount > 0 && <span className="text-red-500"><b>{errCount}</b> need fixing</span>}
-        <span className="text-[var(--text-muted)]">Keys: Enter/↓ next row · Tab/→ next column · Ctrl+S save · Same School Name + City = same school (no duplicate)</span>
+        {help && <span className="text-[var(--text-muted)]">Keys: Enter/↓ next row · Tab/→ next column · Ctrl+S save · Same School Name + City = same school (no duplicate)</span>}
       </div>
 
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 text-sm" data-testid="data-entry-open">
+      <div className="grid xl:grid-cols-2 gap-2">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-1.5 text-sm" data-testid="data-entry-open">
         <FolderOpen className="h-4 w-4 text-[#e94560]" />
         <span className="font-semibold text-[var(--text-primary)]">Edit existing schools:</span>
         <input value={findQ} onChange={e => setFindQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && loadExisting()}
-          placeholder="School name or city (blank = all my schools)"
-          className="h-8 w-72 max-w-full px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
+          placeholder="School name or city (blank = all)" title="Rows open here with their IDs — change any cell, then Save"
+          className="h-8 w-56 max-w-full px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
         <button type="button" onClick={loadExisting} disabled={loading} className="h-8 px-3 rounded-md bg-[#e94560] text-white font-medium disabled:opacity-50">
           {loading ? 'Loading…' : 'Load into sheet'}
         </button>
-        <span className="text-xs text-[var(--text-muted)]">Rows open here with their IDs — change any cell, then Save.</span>
       </div>
-      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 text-sm" data-testid="data-entry-bulk">
+      <div className="flex flex-wrap items-center gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-1.5 text-sm" data-testid="data-entry-bulk"
+        title="Tick rows with the checkbox on the left to apply only to those. Tags are added, never removed.">
         <span className="font-semibold text-[var(--text-primary)]">Set for many rows:</span>
         <select value={bulk.status} onChange={e => setBulk(b => ({ ...b, status: e.target.value }))}
           className="h-8 px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]">
@@ -266,11 +274,11 @@ export default function DataEntrySheet() {
         </select>
         <input value={bulk.tags} onChange={e => setBulk(b => ({ ...b, tags: e.target.value }))} placeholder="Tags — click to choose many"
           onFocus={e => openTags(e, 'bulk')} onBlur={() => setTagMenu(null)}
-          className="h-8 w-64 px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
+          className="h-8 w-44 px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
         <button type="button" onClick={applyBulk} className="h-8 px-3 rounded-md bg-emerald-600 text-white font-medium">
           Apply to {sel.size ? `${targets.length} ticked` : `all ${targets.length} filled`} row{targets.length === 1 ? '' : 's'}
         </button>
-        <span className="text-xs text-[var(--text-muted)]">Tick rows with the checkbox on the left to apply only to those. Tags are added, never removed.</span>
+      </div>
       </div>
 
       {tagMenu && (
@@ -293,7 +301,7 @@ export default function DataEntrySheet() {
       )}
 
       <datalist id="de-cat">{cats.map(c => <option key={c} value={c} />)}</datalist>
-      <div onScroll={() => tagMenu && tagMenu.r !== 'bulk' && setTagMenu(null)} className="overflow-auto border border-[var(--border-color)] rounded-lg max-h-[calc(100vh-220px)]">
+      <div onScroll={() => tagMenu && tagMenu.r !== 'bulk' && setTagMenu(null)} className="overflow-auto border border-[var(--border-color)] rounded-lg max-h-[calc(100vh-250px)] min-h-[320px]">
         <table className="text-sm border-collapse" style={{ minWidth: COLS.reduce((a, c) => a + c.w, 200) }}>
           <thead className="sticky top-0 z-10">
             <tr>
@@ -377,5 +385,6 @@ export default function DataEntrySheet() {
         </table>
       </div>
     </div>
+    </AdminLayout>
   );
 }
