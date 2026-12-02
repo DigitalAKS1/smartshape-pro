@@ -1,0 +1,100 @@
+"""Excel-style Data Entry sheet: staff type schools + contacts row by row (or paste
+from Excel) and the app mints School ID / Contact ID.
+
+Every row goes through import_engine.commit_row — the same upsert the CSV import
+uses — so dedupe (school by name+city / phone, contact by phone/email), phone
+normalising and audit snapshots are identical. A scoped (own-records) user may
+add a contact to an EXISTING school only if they can see that school, and never
+edits its fields or owner; new schools they create are assigned to them.
+"""
+from fastapi import APIRouter, HTTPException, Request
+
+from auth_utils import get_current_user
+from database import db
+from rbac import require_module, sees_all
+import import_engine as ie
+import routes.crm_routes as crm
+
+router = APIRouter()
+
+MAX_ROWS = 200
+SCHOOL_KEYS = ("school_name", "school_category", "address", "city", "state", "pincode",
+               "school_phone", "school_email")
+CONTACT_KEYS = ("name", "designation", "phone", "email")
+
+
+def _clean(row: dict) -> dict:
+    return {k: str(row.get(k) or "").strip() for k in SCHOOL_KEYS + CONTACT_KEYS}
+
+
+@router.post("/data-entry/rows")
+async def save_rows(request: Request):
+    user = await get_current_user(request)
+    require_module(user, "leads", "read_write")
+    all_access = sees_all(user, "leads")
+    body = await request.json()
+    rows = body.get("rows") or []
+    if not isinstance(rows, list) or not rows:
+        raise HTTPException(400, "No rows to save")
+    if len(rows) > MAX_ROWS:
+        raise HTTPException(400, f"Save at most {MAX_ROWS} rows at a time")
+
+    async def _authorize_contact(existing: dict) -> bool:
+        return all_access or await crm._user_can_mutate_contact(user, existing)
+
+    out = []
+    for i, raw in enumerate(rows):
+        row = _clean(raw if isinstance(raw, dict) else {})
+        res = {"row": i, "school_id": None, "contact_id": None,
+               "school_status": None, "contact_status": None, "error": None}
+        if not row["school_name"]:
+            if any(row.values()):
+                res["error"] = "School Name is required"
+            out.append(res)
+            continue
+        try:
+            match = await ie.resolve_school(db, {k: row[k] for k in ("school_name", "city", "school_phone")})
+            if match["action"] == "needs_review":
+                res["error"] = f"{match['candidates']} schools with this name — add City to pick one"
+                out.append(res)
+                continue
+            keyed = {k: v for k, v in row.items() if v}
+            if match["action"] == "update":
+                school = await db.schools.find_one({"school_id": match["school_id"]}, {"_id": 0})
+                if not all_access:
+                    if not await crm._user_can_access_school(user, school or {}):
+                        res["error"] = "This school already exists and belongs to another rep"
+                        out.append(res)
+                        continue
+                    # scoped user: link only — never overwrite the school's fields
+                    keyed = {k: v for k, v in keyed.items() if k in CONTACT_KEYS}
+                keyed["school_id"] = match["school_id"]
+            elif not all_access:
+                keyed["assigned_to"] = user.get("email")
+            if not keyed.get("name"):
+                # school-only row: drop contact keys so no blank contact is made
+                keyed = {k: v for k, v in keyed.items() if k not in CONTACT_KEYS}
+            r = await ie.commit_row(db, keyed, user, create_leads=False,
+                                    authorize_contact=_authorize_contact)
+            if match["action"] == "create" and not all_access and r.get("school_id"):
+                # scoped user owns what they create (owner lookup can miss)
+                await db.schools.update_one(
+                    {"school_id": r["school_id"], "assigned_to": {"$in": [None, ""]}},
+                    {"$set": {"assigned_to": user.get("email"), "assigned_name": user.get("name")}})
+            if r.get("action") == "needs_review":
+                res["error"] = "Ambiguous school match — add City"
+            elif r.get("contact_action") == "forbidden":
+                res.update(school_id=r.get("school_id"),
+                           error="Contact exists and belongs to another rep")
+            else:
+                res.update(school_id=r.get("school_id"), contact_id=r.get("contact_id"),
+                           school_status="new" if match["action"] == "create" else "existing",
+                           contact_status={"create": "new", "update": "existing"}.get(r.get("contact_action")))
+        except HTTPException:
+            raise
+        except Exception as e:   # one bad row never sinks the batch
+            res["error"] = f"Could not save: {e}"
+        out.append(res)
+
+    saved = sum(1 for r in out if r["school_id"] and not r["error"])
+    return {"results": out, "saved": saved, "errors": sum(1 for r in out if r["error"])}

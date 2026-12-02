@@ -28,6 +28,7 @@ const ROUTE_MODULE_MAP = {
   '/visit-calendar': 'field_sales',
   '/leads': 'leads',
   '/crm-masters': 'leads',
+  '/data-entry': 'leads',
   '/dispatch-tracking': 'leads',
   '/customer-engagement': 'leads',
   '/marketing': 'leads',

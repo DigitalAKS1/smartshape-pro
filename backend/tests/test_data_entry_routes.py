@@ -1,0 +1,91 @@
+"""Excel-style Data Entry sheet: rows → schools + contacts with auto IDs."""
+import asyncio
+import json
+import os
+
+os.environ.setdefault("MONGO_URL", "mongodb://localhost:27017")
+os.environ.setdefault("DB_NAME", "smartshape_test")
+
+import pytest
+from fastapi import HTTPException
+from mongomock_motor import AsyncMongoMockClient
+
+import rbac
+import routes.crm_routes as crm
+import routes.data_entry_routes as de
+
+ADMIN = {"email": "info@smartshape.in", "name": "Owner", "role": "admin"}
+REP = {"email": "rep@smartshape.in", "name": "Rep", "role": "sales",
+       "module_permissions": {"leads": {"level": "read_write", "scope": "own"}}}
+STORE = {"email": "x@smartshape.in", "name": "X", "role": "store", "module_permissions": {}}
+
+
+class FakeRequest:
+    def __init__(self, body):
+        self._body = body
+
+    async def json(self):
+        return self._body
+
+
+def _run(c):
+    return asyncio.run(c)
+
+
+@pytest.fixture()
+def db(monkeypatch):
+    d = AsyncMongoMockClient()["smartshape_test"]
+    monkeypatch.setattr(crm, "db", d)
+    monkeypatch.setattr(de, "db", d)
+    monkeypatch.setattr(rbac, "MODULE_RBAC_MODE", "enforce", raising=False)
+    _run(d.schools.insert_one({"school_id": "s_other", "school_name": "Other School",
+                               "city": "Pune", "assigned_to": "someone@x.in"}))
+    return d
+
+
+def _save(user, rows, monkeypatch):
+    async def _me(_r):
+        return user
+    monkeypatch.setattr(de, "get_current_user", _me)
+    return _run(de.save_rows(FakeRequest({"rows": rows})))
+
+
+def test_new_school_and_contact_get_ids(db, monkeypatch):
+    out = _save(ADMIN, [{"school_name": "Delhi Public School", "city": "Delhi", "address": "Sec 5",
+                         "name": "Mrs Rao", "designation": "Principal", "phone": "9876543210"}], monkeypatch)
+    r = out["results"][0]
+    assert r["error"] is None and r["school_id"] and r["contact_id"]
+    assert r["school_status"] == "new" and r["contact_status"] == "new"
+    s = _run(db.schools.find_one({"school_id": r["school_id"]}))
+    assert s["address"] == "Sec 5"
+    c = _run(db.contacts.find_one({"contact_id": r["contact_id"]}))
+    assert c["school_id"] == r["school_id"]
+
+
+def test_same_name_city_links_existing_school(db, monkeypatch):
+    a = _save(ADMIN, [{"school_name": "DPS", "city": "Delhi"}], monkeypatch)["results"][0]
+    b = _save(ADMIN, [{"school_name": "dps", "city": "Delhi", "name": "Mr K", "phone": "9000000001"}],
+              monkeypatch)["results"][0]
+    assert b["school_id"] == a["school_id"] and b["school_status"] == "existing"
+    assert a["contact_id"] is None
+    assert _run(db.schools.count_documents({})) == 2
+
+
+def test_missing_name_is_row_error_and_blank_rows_ignored(db, monkeypatch):
+    out = _save(ADMIN, [{"city": "Delhi"}, {}], monkeypatch)
+    assert out["results"][0]["error"] == "School Name is required"
+    assert out["results"][1]["error"] is None and out["saved"] == 0
+
+
+def test_rep_cannot_touch_others_school_and_owns_new(db, monkeypatch):
+    out = _save(REP, [{"school_name": "Other School", "city": "Pune", "name": "A"},
+                      {"school_name": "Rep New School", "city": "Agra"}], monkeypatch)
+    assert "another rep" in out["results"][0]["error"]
+    s = _run(db.schools.find_one({"school_id": out["results"][1]["school_id"]}))
+    assert s["assigned_to"] == REP["email"]
+
+
+def test_no_leads_write_is_403(db, monkeypatch):
+    with pytest.raises(HTTPException) as e:
+        _save(STORE, [{"school_name": "X"}], monkeypatch)
+    assert e.value.status_code == 403

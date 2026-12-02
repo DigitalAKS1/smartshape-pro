@@ -44,6 +44,7 @@ from routes.inventory_routes import router as inventory_router
 from routes.product_type_routes import router as product_type_router
 from routes.lookup_routes import router as lookup_router
 from routes.past_purchase_routes import router as past_purchase_router
+from routes.data_entry_routes import router as data_entry_router
 from routes.quotation_request_routes import router as quotation_request_router
 from routes.catalogue_master_routes import router as catalogue_master_router
 from routes.order_routes import router as order_router
@@ -103,6 +104,7 @@ app.include_router(inventory_router, prefix="/api")
 app.include_router(product_type_router, prefix="/api")
 app.include_router(lookup_router, prefix="/api")
 app.include_router(past_purchase_router, prefix="/api")
+app.include_router(data_entry_router, prefix="/api")
 app.include_router(quotation_request_router, prefix="/api")
 app.include_router(catalogue_master_router, prefix="/api")
 app.include_router(order_router, prefix="/api")

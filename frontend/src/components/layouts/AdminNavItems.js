@@ -4,7 +4,7 @@ import {
   Smartphone, Layers, IndianRupee, UserCog, Store, MapPin, Target,
   CalendarDays, Calendar, ShoppingCart, Upload, Activity,
   Home, MoreHorizontal, Zap, Heart, Truck, Award, Video, Trophy, Inbox, CalendarClock,
-  SlidersHorizontal, FormInput, PhoneCall, Rocket, MessageCircle,
+  SlidersHorizontal, FormInput, PhoneCall, Rocket, MessageCircle, FileSpreadsheet,
 } from 'lucide-react';
 
 /**
@@ -46,6 +46,7 @@ export const MODULE_ROUTE_MAP = {
   leads: [
     { path: '/leads', icon: Target, label: 'Leads & CRM' },
     { path: '/calls', icon: PhoneCall, label: 'Call Log' },
+    { path: '/data-entry', icon: FileSpreadsheet, label: 'Data Entry Sheet' },
     { path: '/crm-masters', icon: Layers, label: 'CRM Masters' },
     { path: '/dispatch-tracking', icon: Package, label: 'Dispatch Tracking' },
     { path: '/customer-engagement', icon: Heart, label: 'Customer Engagement' },
