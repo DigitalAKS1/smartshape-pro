@@ -65,17 +65,17 @@ export function sortByCode(items) {
 
 export function getStatusColor(status) {
   const colors = {
-    draft: 'bg-gray-500/20 text-gray-300 border-gray-500/30',
-    sent: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
-    pending: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30',
-    confirmed: 'bg-green-500/20 text-green-300 border-green-500/30',
-    cancelled: 'bg-red-500/20 text-red-300 border-red-500/30',
-    planned: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
-    visited: 'bg-green-500/20 text-green-300 border-green-500/30',
-    rescheduled: 'bg-yellow-500/20 text-yellow-300 border-yellow-500/30',
-    approved: 'bg-green-500/20 text-green-300 border-green-500/30',
-    rejected: 'bg-red-500/20 text-red-300 border-red-500/30',
-    submitted: 'bg-blue-500/20 text-blue-300 border-blue-500/30',
+    draft: 'bg-gray-500/20 text-gray-500 border-gray-500/30',
+    sent: 'bg-blue-500/20 text-blue-500 border-blue-500/30',
+    pending: 'bg-yellow-500/20 text-yellow-500 border-yellow-500/30',
+    confirmed: 'bg-green-500/20 text-green-500 border-green-500/30',
+    cancelled: 'bg-red-500/20 text-red-500 border-red-500/30',
+    planned: 'bg-blue-500/20 text-blue-500 border-blue-500/30',
+    visited: 'bg-green-500/20 text-green-500 border-green-500/30',
+    rescheduled: 'bg-yellow-500/20 text-yellow-500 border-yellow-500/30',
+    approved: 'bg-green-500/20 text-green-500 border-green-500/30',
+    rejected: 'bg-red-500/20 text-red-500 border-red-500/30',
+    submitted: 'bg-blue-500/20 text-blue-500 border-blue-500/30',
   };
-  return colors[status] || 'bg-gray-500/20 text-gray-300 border-gray-500/30';
+  return colors[status] || 'bg-gray-500/20 text-gray-500 border-gray-500/30';
 }

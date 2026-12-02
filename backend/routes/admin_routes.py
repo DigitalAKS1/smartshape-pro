@@ -728,8 +728,16 @@ async def today_actions(request: Request):
         lead_query["assigned_to"] = user["email"]
         visit_query["assigned_to"] = user["email"]
 
-    leads_all = await db.leads.find(lead_query, {"_id": 0}).to_list(10000)
-    leads_by_id = {l["lead_id"]: l for l in leads_all}
+    # Only what is due today or earlier, and only the fields a card shows. This
+    # used to pull EVERY lead / visit / open activity as full documents on each
+    # call (10-25 s on the live data, and the page calls it several times).
+    due_now = {"$gt": "", "$lte": today}
+    lead_fields = {"_id": 0, "lead_id": 1, "school_id": 1, "school_name": 1, "company_name": 1,
+                   "contact_name": 1, "contact_phone": 1, "stage": 1, "priority": 1,
+                   "lead_type": 1, "assigned_name": 1, "last_activity_date": 1,
+                   "next_followup_date": 1, "catalogue_status": 1, "quotation_status": 1}
+    leads_all = await db.leads.find(
+        {**lead_query, "next_followup_date": due_now}, lead_fields).to_list(10000)
 
     def _card_from_lead(lead, kind, due_date):
         days_stale = None
@@ -768,7 +776,16 @@ async def today_actions(request: Request):
         elif fu < today:
             overdue_calls.append(_card_from_lead(l, "overdue_call", fu))
 
-    visits = await db.visit_plans.find(visit_query, {"_id": 0}).to_list(10000)
+    visits = await db.visit_plans.find(
+        {**visit_query, "visit_date": due_now, "status": {"$nin": ["completed", "cancelled"]}},
+        {"_id": 0, "plan_id": 1, "lead_id": 1, "school_id": 1, "school_name": 1, "phone": 1,
+         "priority": 1, "assigned_name": 1, "visit_time": 1, "purpose": 1, "status": 1,
+         "visit_date": 1}).to_list(10000)
+    leads_by_id = {l["lead_id"]: l for l in leads_all}
+    missing = list({v.get("lead_id") for v in visits if v.get("lead_id")} - set(leads_by_id))
+    if missing:
+        async for l in db.leads.find({**lead_query, "lead_id": {"$in": missing}}, lead_fields):
+            leads_by_id[l["lead_id"]] = l
     visits_today = []
     overdue_visits = []
     for v in visits:
@@ -805,12 +822,14 @@ async def today_actions(request: Request):
     # Marketing / engagement touches (Bulk Activity Planner + mail-cadence
     # follow-ups + direct-mail QR call-backs live in crm_activities). Kept in
     # their own arrays so the lead-centric mark-done flow is never entangled.
-    act_query = {"status": {"$nin": ["done", "completed", "cancelled"]}}
+    act_query = {"status": {"$nin": ["done", "completed", "cancelled"]}, "due_date": due_now}
     if team != "admin":
         act_query["assigned_to"] = user["email"]
     touches_today = []
     touches_overdue = []
-    for a in await db.crm_activities.find(act_query, {"_id": 0}).to_list(10000):
+    act_fields = {"_id": 0, "activity_id": 1, "school_id": 1, "school_name": 1, "title": 1,
+                  "activity_type": 1, "notes": 1, "priority": 1, "source": 1, "due_date": 1}
+    for a in await db.crm_activities.find(act_query, act_fields).to_list(10000):
         due = a.get("due_date")
         if not due:
             continue

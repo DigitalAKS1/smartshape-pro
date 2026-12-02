@@ -177,7 +177,7 @@ export function QuotationMobileCard({
             <div className="min-w-0">
               <p className="font-bold text-[var(--text-primary)] leading-tight truncate">{quot.school_name}</p>
               <div className="flex items-center gap-1.5 mt-0.5">
-                <Link to={`/view-quotation/${quot.quotation_id}`} className="font-mono text-xs text-[#e94560] font-semibold">{quot.quote_number}</Link>
+                <Link to={`/view-quotation/${quot.quotation_id}`} className="font-mono text-xs text-[#e94560] font-semibold whitespace-nowrap">{quot.quote_number}</Link>
                 {quot.version > 1 && <span className="text-[9px] px-1 py-0.5 rounded bg-[#3b82f6]/15 text-[#3b82f6] font-bold border border-[#3b82f6]/25">V{quot.version}</span>}
                 {quot.sales_person_name && <span className="text-[10px] text-[var(--text-muted)]">· {quot.sales_person_name}</span>}
               </div>
