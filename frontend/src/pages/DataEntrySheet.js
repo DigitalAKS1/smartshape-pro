@@ -1,25 +1,26 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { FileSpreadsheet, Plus, Save, Trash2 } from 'lucide-react';
+import { ArrowLeft, FileSpreadsheet, Plus, Save, Trash2, X } from 'lucide-react';
 import { dataEntry, lookups } from '../lib/api';
 
 // Excel-style entry: one row = one school (+ optional contact). IDs are minted
 // by the server on Save; a saved row is locked so it is never double-created.
 const COLS = [
   { key: 'school_id', label: 'School ID', auto: true, w: 150 },
-  { key: 'school_name', label: 'School Name *', w: 220 },
-  { key: 'school_category', label: 'Category', w: 130, list: 'de-cat' },
-  { key: 'address', label: 'Address', w: 220 },
-  { key: 'city', label: 'City', w: 110 },
-  { key: 'state', label: 'State', w: 110 },
-  { key: 'pincode', label: 'Pincode', w: 80 },
-  { key: 'school_phone', label: 'School Phone', w: 120 },
-  { key: 'school_email', label: 'School Email', w: 170 },
+  { key: 'school_name', label: 'School Name *', w: 220, eg: 'Delhi Public School' },
+  { key: 'school_category', label: 'Category', w: 130, list: 'de-cat', eg: 'choose…' },
+  { key: 'address', label: 'Address', w: 220, eg: 'Sector 5, Main Road' },
+  { key: 'city', label: 'City', w: 110, eg: 'Delhi' },
+  { key: 'state', label: 'State', w: 110, eg: 'Delhi' },
+  { key: 'pincode', label: 'Pincode', w: 80, eg: '110001', check: v => /^\d{6}$/.test(v) || 'Pincode should be 6 digits' },
+  { key: 'school_phone', label: 'School Phone', w: 120, eg: '011-2345678' },
+  { key: 'school_email', label: 'School Email', w: 170, eg: 'office@school.in', check: v => /^\S+@\S+\.\S+$/.test(v) || 'Email looks wrong' },
   { key: 'contact_id', label: 'Contact ID', auto: true, w: 150 },
-  { key: 'name', label: 'Contact Name', w: 150 },
-  { key: 'designation', label: 'Designation', w: 120 },
-  { key: 'phone', label: 'Mobile', w: 120 },
-  { key: 'email', label: 'Email', w: 170 },
+  { key: 'name', label: 'Contact Name', w: 150, eg: 'Mrs. Rao' },
+  { key: 'designation', label: 'Designation', w: 120, eg: 'Principal' },
+  { key: 'phone', label: 'Mobile', w: 120, eg: '9876543210', check: v => v.replace(/\D/g, '').length >= 10 || 'Mobile should have 10 digits' },
+  { key: 'email', label: 'Email', w: 170, eg: 'name@school.in', check: v => /^\S+@\S+\.\S+$/.test(v) || 'Email looks wrong' },
 ];
 const EDIT = COLS.filter(c => !c.auto).map(c => c.key);
 const DRAFT = 'dataEntryDraft.v1';
@@ -108,6 +109,16 @@ export default function DataEntrySheet() {
     } finally { setSaving(false); }
   };
 
+  const saveRef = useRef(save);
+  saveRef.current = save;
+  useEffect(() => {
+    const h = (e) => { if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') { e.preventDefault(); saveRef.current(); } };
+    window.addEventListener('keydown', h);
+    return () => window.removeEventListener('keydown', h);
+  }, []);
+  const removeRow = (r) => setRows(rs => (rs.length > 1 ? rs.filter((_, i) => i !== r) : [blank()]));
+  const errCount = rows.filter(r => r._err).length;
+
   const clearSaved = () => setRows(rs => { const left = rs.filter(r => !r.school_id); return left.length ? left : [blank()]; });
   const clearAll = () => { if (window.confirm('Clear the whole sheet? Unsaved typing will be lost.')) setRows(Array.from({ length: 20 }, blank)); };
 
@@ -117,26 +128,47 @@ export default function DataEntrySheet() {
   return (
     <div className="p-4 md:p-6 space-y-3" data-testid="data-entry-page">
       <div className="flex flex-wrap items-center gap-2">
+        <Link to="/leads" className="text-[var(--text-muted)] hover:text-[#e94560]" title="Back to CRM"><ArrowLeft className="h-5 w-5" /></Link>
         <FileSpreadsheet className="h-6 w-6 text-[#e94560]" />
-        <h1 className="text-xl font-semibold text-[var(--text-primary)] mr-auto">Data Entry Sheet</h1>
+        <div className="mr-auto">
+          <h1 className="text-xl font-semibold text-[var(--text-primary)] leading-tight">Data Entry Sheet</h1>
+          <div className="text-xs text-[var(--text-muted)]">Add many schools and contacts quickly — just like Excel</div>
+        </div>
         <button className={btn} onClick={() => setRows(rs => [...rs, ...Array.from({ length: 10 }, blank)])}><Plus className="h-4 w-4" /> 10 rows</button>
         {savedCount > 0 && <button className={btn} onClick={clearSaved}>Remove saved ({savedCount})</button>}
-        <button className={btn} onClick={clearAll}><Trash2 className="h-4 w-4" /> Clear</button>
+        <button className={btn} onClick={clearAll}><Trash2 className="h-4 w-4" /> Clear sheet</button>
         <button onClick={save} disabled={saving || !pending.length} data-testid="data-entry-save"
           className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg text-sm font-semibold bg-[#e94560] text-white disabled:opacity-50">
-          <Save className="h-4 w-4" /> {saving ? 'Saving…' : `Save ${pending.length || ''}`}
+          <Save className="h-4 w-4" /> {saving ? 'Saving…' : pending.length ? `Save ${pending.length} row${pending.length > 1 ? 's' : ''}` : 'Save'}
         </button>
       </div>
-      <p className="text-xs text-[var(--text-muted)]">
-        Type like Excel — <b>Enter/↓</b> next row, <b>Tab/→</b> next column. Copy rows from Excel and paste into any cell.
-        School ID & Contact ID are generated on Save. Same School Name + City links to the existing school (no duplicate).
-        Draft is kept in this browser until saved.
-      </p>
+      <div className="grid sm:grid-cols-3 gap-2 text-sm">
+        {[['1', 'Type or paste', 'One row = one school. Copy rows from Excel and paste in any cell.'],
+          ['2', 'Press Save', 'Only School Name is compulsory. Contact person is optional.'],
+          ['3', 'IDs come automatically', 'Green School ID & Contact ID appear. Click an ID to open the school.']].map(([n, t, d]) => (
+          <div key={n} className="flex gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] p-2.5">
+            <span className="h-6 w-6 shrink-0 rounded-full bg-[#e94560] text-white text-xs font-bold flex items-center justify-center">{n}</span>
+            <div><div className="font-semibold text-[var(--text-primary)]">{t}</div><div className="text-xs text-[var(--text-muted)]">{d}</div></div>
+          </div>
+        ))}
+      </div>
+      <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-[var(--text-secondary)]">
+        <span><b>{pending.length}</b> ready to save</span>
+        <span className="text-emerald-600"><b>{savedCount}</b> saved</span>
+        {errCount > 0 && <span className="text-red-500"><b>{errCount}</b> need fixing</span>}
+        <span className="text-[var(--text-muted)]">Keys: Enter/↓ next row · Tab/→ next column · Ctrl+S save · Same School Name + City = same school (no duplicate)</span>
+      </div>
 
       <datalist id="de-cat">{cats.map(c => <option key={c} value={c} />)}</datalist>
       <div className="overflow-auto border border-[var(--border-color)] rounded-lg max-h-[calc(100vh-220px)]">
         <table className="text-sm border-collapse" style={{ minWidth: COLS.reduce((a, c) => a + c.w, 200) }}>
           <thead className="sticky top-0 z-10">
+            <tr>
+              <th className="sticky left-0 z-20 bg-[var(--bg-secondary)] border border-[var(--border-color)]" />
+              <th colSpan={9} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-blue-100 text-blue-700">SCHOOL DETAILS</th>
+              <th colSpan={5} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-purple-100 text-purple-700">CONTACT PERSON (optional)</th>
+              <th className="bg-[var(--bg-secondary)] border border-[var(--border-color)]" />
+            </tr>
             <tr>
               <th className="sticky left-0 z-20 w-10 bg-[var(--bg-secondary)] border border-[var(--border-color)] text-[var(--text-muted)] text-xs">#</th>
               {COLS.map(c => (
@@ -156,23 +188,37 @@ export default function DataEntrySheet() {
                   <td className="sticky left-0 bg-[var(--bg-secondary)] border border-[var(--border-color)] text-center text-xs text-[var(--text-muted)]">{r + 1}</td>
                   {COLS.map(col => {
                     if (col.auto) {
-                      return <td key={col.key} className="px-2 border border-[var(--border-color)] font-mono text-xs text-emerald-600 whitespace-nowrap">{row[col.key] || ''}</td>;
+                      return (
+                        <td key={col.key} className="px-2 border border-[var(--border-color)] font-mono text-xs whitespace-nowrap bg-emerald-500/5">
+                          {row[col.key]
+                            ? <Link to={`/school-profile/${row.school_id}`} target="_blank" className="text-emerald-600 underline">{row[col.key]}</Link>
+                            : <span className="text-[var(--text-muted)] opacity-50 font-sans">auto</span>}
+                        </td>
+                      );
                     }
                     const c = EDIT.indexOf(col.key);
+                    const v = String(row[col.key] || '').trim();
+                    const bad = !locked && v && col.check ? col.check(v) : true;
+                    const need = !locked && col.key === 'school_name' && !v && hasData(row);
                     return (
-                      <td key={col.key} className="p-0 border border-[var(--border-color)]">
+                      <td key={col.key} title={bad !== true ? bad : need ? 'School Name is required' : undefined}
+                        className={`p-0 border border-[var(--border-color)] ${bad !== true ? 'bg-amber-400/25' : need ? 'bg-red-500/20' : ''}`}>
                         <input
                           ref={el => { refs.current[`${r}:${c}`] = el; }}
                           value={row[col.key] || ''} readOnly={locked} list={col.list}
+                          placeholder={r === 0 && !locked ? col.eg : undefined}
                           onChange={e => setCell(r, col.key, e.target.value)}
                           onKeyDown={e => onKey(e, r, c)} onPaste={e => !locked && onPaste(e, r, c)}
-                          className="w-full h-8 px-2 bg-transparent text-[var(--text-primary)] outline-none focus:ring-2 focus:ring-inset focus:ring-[#e94560] read-only:text-[var(--text-muted)]"
+                          className="w-full h-9 px-2 bg-transparent text-[var(--text-primary)] placeholder:text-[var(--text-muted)] placeholder:opacity-50 outline-none focus:ring-2 focus:ring-inset focus:ring-[#e94560] read-only:text-[var(--text-muted)]"
                         />
                       </td>
                     );
                   })}
                   <td className={`px-2 border border-[var(--border-color)] text-xs whitespace-nowrap ${row._err ? 'text-red-500' : 'text-emerald-600'}`}>
-                    {row._err || (locked ? `✓ ${row._status || 'Saved'}` : '')}
+                    {row._err ? `⚠ ${row._err}` : locked ? `✓ ${row._status || 'Saved'}` : hasData(row) ? <span className="text-[var(--text-muted)]">Not saved yet</span> : ''}
+                    {!locked && hasData(row) && (
+                      <button type="button" onClick={() => removeRow(r)} title="Remove this row" className="ml-2 align-middle text-[var(--text-muted)] hover:text-red-500"><X className="h-3.5 w-3.5 inline" /></button>
+                    )}
                   </td>
                 </tr>
               );

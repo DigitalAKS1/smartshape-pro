@@ -6,7 +6,7 @@ import { Button } from '../../components/ui/button';
 import { Input } from '../../components/ui/input';
 import { toast } from 'sonner';
 import {
-  Plus, MessageSquare, Calendar, Target, Building2, UserPlus,
+  Plus, MessageSquare, Calendar, Target, Building2, UserPlus, FileSpreadsheet,
   Upload, Search, ChevronRight, AlertTriangle, Clock, MoreHorizontal,
   Edit2, Trash2, Lock, UserCog, FileText, Linkedin, Instagram, Eye,
 } from 'lucide-react';
@@ -303,6 +303,7 @@ export default function LeadsCRM() {
                 <DropdownMenuItem onClick={crm.openCreateContact} className={textSec}><UserPlus className="mr-2 h-3.5 w-3.5" /> Add Contact</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => crm.setImportDialogOpen(true)} className={textSec}><Upload className="mr-2 h-3.5 w-3.5" /> Import CSV</DropdownMenuItem>
                 <DropdownMenuItem onClick={crm.openCreateSchool} className={textSec}><Building2 className="mr-2 h-3.5 w-3.5" /> Add School</DropdownMenuItem>
+                <DropdownMenuItem onClick={() => navigate('/data-entry')} className={textSec}><FileSpreadsheet className="mr-2 h-3.5 w-3.5" /> Data Entry Sheet (many schools)</DropdownMenuItem>
                 <DropdownMenuItem onClick={() => crm.openCreateTask(null)} className={textSec}><Calendar className="mr-2 h-3.5 w-3.5" /> New Task</DropdownMenuItem>
                 {crm.user?.role === 'admin' && (
                   <DropdownMenuItem onClick={async () => {
@@ -327,6 +328,9 @@ export default function LeadsCRM() {
             </Button>
             <Button onClick={crm.openCreateSchool} variant="outline" size="sm" className="border-[var(--border-color)] text-[var(--text-secondary)]" data-testid="add-school-btn">
               <Building2 className="mr-1 h-3 w-3" /> Add School
+            </Button>
+            <Button onClick={() => navigate('/data-entry')} variant="outline" size="sm" className="border-emerald-500/50 text-emerald-600" data-testid="data-entry-btn" title="Enter many schools + contacts like Excel">
+              <FileSpreadsheet className="mr-1 h-3 w-3" /> Data Entry Sheet
             </Button>
             <Button onClick={() => crm.openCreateTask(null)} variant="outline" size="sm" className="border-[var(--border-color)] text-[var(--text-secondary)]" data-testid="create-task-button">
               <Calendar className="mr-1 h-3 w-3" /> New Task
