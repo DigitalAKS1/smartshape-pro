@@ -704,7 +704,9 @@ export const pastPurchases = {
 // Generic lookup masters — School Category, Product Category, Package Type, …
 export const dataEntry = {
   save: (rows) => API.post('/data-entry/rows', { rows }),
-  existing: (q) => API.get('/data-entry/existing', { params: { q: q || '', limit: 100 } }),
+  existing: (q, incomplete) => API.get('/data-entry/existing', { params: { q: q || '', limit: incomplete ? 300 : 100, incomplete: !!incomplete } }),
+  incompleteSummary: () => API.get('/data-entry/incomplete/summary'),
+  createIncompleteTasks: () => API.post('/data-entry/incomplete/create-tasks'),
 };
 
 export const lookups = {

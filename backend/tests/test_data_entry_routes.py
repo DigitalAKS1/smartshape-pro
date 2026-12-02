@@ -152,3 +152,40 @@ def test_existing_rows_load_scoped_and_round_trip(db, monkeypatch):
     b = _save(REP, [{**r, "city": "Agra", "address": "New Road"}], monkeypatch)["results"][0]
     assert b["error"] is None and b["school_id"] == a["school_id"]
     assert _run(db.schools.count_documents({})) == 2 and _run(db.contacts.count_documents({})) == 1
+
+
+def test_weekly_incomplete_task_one_per_owner_and_refreshes(db, monkeypatch):
+    import services.data_quality as dq
+    from datetime import date
+    _run(db.users.insert_one({"email": ADMIN["email"], "role": "admin"}))
+    _run(db.del_employees.insert_many([
+        {"emp_id": "e_rep", "name": "Rep", "email": REP["email"], "is_active": True},
+        {"emp_id": "e_adm", "name": "Owner", "email": ADMIN["email"], "is_active": True}]))
+    _run(db.schools.insert_many([
+        {"school_id": "c1", "school_name": "Complete", "address": "a", "city": "c", "state": "s",
+         "pincode": "1", "phone": "9", "assigned_to": REP["email"]},
+        {"school_id": "i1", "school_name": "Half", "city": "Agra", "assigned_to": REP["email"]},
+        {"school_id": "i2", "school_name": "Orphan"}]))            # unassigned → admin
+    _run(db.contacts.insert_one({"contact_id": "k1", "school_id": "c1", "name": "P"}))
+    r1 = _run(dq.create_weekly_tasks(db, today=date(2026, 12, 7)))
+    # "Other School" (fixture, owner has no employee record) is skipped, not lost silently
+    assert r1["created"] == 2 and r1["skipped_no_employee"] == ["someone@x.in"]
+    inst = _run(db.del_task_instances.find_one({"emp_id": "e_rep"}))
+    task = _run(db.del_tasks.find_one({"task_id": inst["task_id"]}))
+    assert inst["task_title"] == "Complete school data — 1 school" and inst["status"] == "pending"
+    assert "Half (Agra)" in task["description"] and "Complete (" not in task["description"]
+    assert "Address" in task["description"] and "Contact person" in task["description"]
+    # same week again → nothing new; next week while still pending → refreshed, still ONE
+    assert _run(dq.create_weekly_tasks(db, today=date(2026, 12, 8)))["created"] == 0
+    _run(db.schools.insert_one({"school_id": "i3", "school_name": "New Half", "assigned_to": REP["email"]}))
+    r3 = _run(dq.create_weekly_tasks(db, today=date(2026, 12, 14)))
+    assert r3["created"] == 0 and r3["refreshed"] == 2
+    assert _run(db.del_task_instances.count_documents({"emp_id": "e_rep"})) == 1
+    assert _run(db.del_task_instances.find_one({"emp_id": "e_rep"}))["task_title"].endswith("2 schools")
+    # sheet can load only the incomplete ones, with what is missing
+    async def _me(_r):
+        return REP
+    monkeypatch.setattr(de, "get_current_user", _me)
+    rows = _run(de.existing_rows(FakeRequest({}), q="", limit=100, incomplete=True))["rows"]
+    assert sorted(x["school_name"] for x in rows) == ["Half", "New Half"]
+    assert "Pincode" in rows[0]["missing"]

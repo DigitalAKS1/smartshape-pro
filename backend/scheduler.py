@@ -2129,8 +2129,32 @@ async def balance_reminder_loop():
         await asyncio.sleep(45)
 
 
+async def data_quality_task_loop():
+    """Monday 09:30 IST onward (once per ISO week): one 'Complete school data'
+    Delegation task per owner. The week marker lives in settings, so a restart
+    neither skips the week nor fires twice."""
+    log.info("[scheduler] data-quality weekly task loop started")
+    while True:
+        try:
+            now_ist = datetime.now(IST)
+            iso = now_ist.isocalendar()
+            week = f"{iso[0]}-W{iso[1]:02d}"
+            cfg = await db.settings.find_one({"type": "data_quality_task"}, {"_id": 0}) or {}
+            if (cfg.get("enabled", True) and cfg.get("last_week") != week
+                    and now_ist.weekday() == 0 and now_ist.strftime("%H:%M") >= "09:30"):
+                await db.settings.update_one({"type": "data_quality_task"},
+                                             {"$set": {"last_week": week}}, upsert=True)
+                from services.data_quality import create_weekly_tasks
+                res = await create_weekly_tasks(db, today=now_ist.date())
+                log.info(f"[data-quality] weekly tasks: {res}")
+        except Exception as exc:
+            log.error(f"[data-quality loop] {exc}")
+        await asyncio.sleep(300)
+
+
 async def start_scheduler():
     """Start all background automation loops. Call once from FastAPI startup."""
+    asyncio.create_task(data_quality_task_loop())
     asyncio.create_task(email_sender_loop())
     asyncio.create_task(wa_sender_loop())
     asyncio.create_task(wa_queue_loop())

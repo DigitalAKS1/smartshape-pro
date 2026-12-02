@@ -15,7 +15,8 @@ from fastapi import APIRouter, HTTPException, Request
 
 from auth_utils import get_current_user
 from database import db
-from rbac import require_module, sees_all
+from rbac import require_admin, require_module, sees_all
+import services.data_quality as dq
 import import_engine as ie
 import routes.crm_routes as crm
 
@@ -153,7 +154,7 @@ async def save_rows(request: Request):
 
 
 @router.get("/data-entry/existing")
-async def existing_rows(request: Request, q: str = "", limit: int = 100):
+async def existing_rows(request: Request, q: str = "", limit: int = 100, incomplete: bool = False):
     """Existing schools as sheet rows (one row per contact; a school with no
     contact gets one row) so they can be corrected Excel-style and saved back by
     ID. A scoped user only ever gets the schools they own."""
@@ -168,6 +169,8 @@ async def existing_rows(request: Request, q: str = "", limit: int = 100):
     if q:
         rx = {"$regex": re.escape(q), "$options": "i"}
         ands.append({"$or": [{"school_name": rx}, {"city": rx}, {"school_id": q}]})
+    if incomplete:
+        ands.append(await dq.incomplete_query(db))
     if ands:
         query["$and"] = ands
     schools = await db.schools.find(query, {"_id": 0}).sort("school_name", 1).to_list(limit)
@@ -203,9 +206,32 @@ async def existing_rows(request: Request, q: str = "", limit: int = 100):
                 "school_email": s.get("email", ""),
                 "status": stage.get(s["school_id"], "") if stage.get(s["school_id"]) in STAGES else ""}
         people = by_school.get(s["school_id"]) or [None]
+        base["missing"] = ", ".join(dq.missing_fields(s, bool(by_school.get(s["school_id"]))))
         for c in people:
             rows.append({**base, "contact_id": (c or {}).get("contact_id", ""),
                          "name": (c or {}).get("name", ""), "designation": (c or {}).get("designation", ""),
                          "phone": str((c or {}).get("phone") or ""), "email": (c or {}).get("email", ""),
                          "tags": _tags(s, c)})
     return {"rows": rows[:limit * 3], "schools": len(schools), "more": len(schools) >= limit}
+
+
+@router.get("/data-entry/incomplete/summary")
+async def incomplete_summary(request: Request):
+    """How many schools are incomplete (mine, or everyone's for an all-access user)."""
+    user = await get_current_user(request)
+    require_module(user, "leads", "read")
+    extra = {} if sees_all(user, "leads") else crm._owner_clause(user.get("email", ""))
+    rows = await dq.incomplete_schools(db, extra)
+    by_owner = {}
+    for r in rows:
+        k = r["assigned_to"] or "Unassigned"
+        by_owner[k] = by_owner.get(k, 0) + 1
+    return {"total": len(rows), "by_owner": by_owner}
+
+
+@router.post("/data-entry/incomplete/create-tasks")
+async def incomplete_create_tasks(request: Request):
+    """Admin: run the weekly 'Complete school data' task creation right now."""
+    user = await get_current_user(request)
+    require_admin(user)
+    return await dq.create_weekly_tasks(db)

@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { ArrowLeft, Check, FileSpreadsheet, FolderOpen, HelpCircle, Plus, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, FileSpreadsheet, FolderOpen, HelpCircle, Plus, Save, Trash2, X } from 'lucide-react';
 import { dataEntry, lookups, tags as tagsApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import AdminLayout from '../components/layouts/AdminLayout';
@@ -70,25 +70,37 @@ export default function DataEntrySheet() {
   const [help, setHelp] = useState(() => { try { return localStorage.getItem('dataEntryHelp') !== '0'; } catch { return true; } });
   const toggleHelp = () => setHelp(h => { try { localStorage.setItem('dataEntryHelp', h ? '0' : '1'); } catch {} return !h; });
   const [loading, setLoading] = useState(false);
+  const [params] = useSearchParams();
+  const [onlyInc, setOnlyInc] = useState(params.get('incomplete') === '1');
+  const [incTotal, setIncTotal] = useState(null);
+  useEffect(() => { dataEntry.incompleteSummary().then(r => setIncTotal(r.data?.total ?? null)).catch(() => {}); }, []);
+  const makeTasks = async () => {
+    if (!window.confirm('Create (or refresh) one "Complete school data" task for each owner now?')) return;
+    try {
+      const r = await dataEntry.createIncompleteTasks();
+      const skip = r.data?.skipped_no_employee?.length ? ` · no Delegation employee for: ${r.data.skipped_no_employee.join(', ')}` : '';
+      toast.success(`${r.data?.created || 0} task(s) created, ${r.data?.refreshed || 0} refreshed${skip}`, { duration: 9000 });
+    } catch (e) { toast.error(e?.response?.data?.detail || 'Could not create tasks'); }
+  };
 
   // Bring existing schools into the sheet to correct them like Excel.
-  const loadExisting = async () => {
+  const loadExisting = async (inc = onlyInc) => {
     setLoading(true);
     try {
-      const res = await dataEntry.existing(findQ.trim());
+      const res = await dataEntry.existing(findQ.trim(), inc);
       const got = res.data?.rows || [];
       if (!got.length) { toast.info(findQ.trim() ? `No school found for “${findQ.trim()}”` : 'No schools found'); return; }
       let added = 0;
       setRows(rs => {
         const id = (r) => `${r.school_id}|${r.contact_id || ''}`;
         const have = new Set(rs.filter(r => r.school_id).map(id));
-        const fresh = got.filter(r => !have.has(id(r))).map(r => ({ ...r, _tags0: r.tags || '', _status0: r.status || '', _status: 'Loaded — edit and Save' }));
+        const fresh = got.filter(r => !have.has(id(r))).map(r => ({ ...r, _tags0: r.tags || '', _status0: r.status || '', _status: r.missing ? `Missing: ${r.missing}` : 'Loaded — edit and Save' }));
         added = fresh.length;
         const kept = rs.filter(r => r.school_id || hasData(r));
         return [...fresh, ...kept, ...Array.from({ length: 5 }, blank)];
       });
       setSel(new Set());
-      setTimeout(() => toast.success(added ? `${added} row(s) loaded${res.data?.more ? ' (first 100 schools — search to narrow)' : ''}` : 'Already in the sheet'), 0);
+      setTimeout(() => toast.success(added ? `${added} row(s) loaded${res.data?.more ? ' (more exist — search to narrow)' : ''}` : 'Already in the sheet'), 0);
     } catch (e) { toast.error(e?.response?.data?.detail || 'Could not load schools'); }
     finally { setLoading(false); }
   };
@@ -182,6 +194,9 @@ export default function DataEntrySheet() {
     window.addEventListener('keydown', h);
     return () => window.removeEventListener('keydown', h);
   }, []);
+  // A task link (/data-entry?incomplete=1) opens straight onto the incomplete schools.
+  const autoLoaded = useRef(false);
+  useEffect(() => { if (params.get('incomplete') === '1' && !autoLoaded.current) { autoLoaded.current = true; loadExisting(true); } }); // eslint-disable-line react-hooks/exhaustive-deps
   const openTags = (e, r) => { const b = e.target.getBoundingClientRect(); setTagMenu({ r, left: Math.min(b.left, window.innerWidth - 270), top: b.bottom + 2 }); };
   const menuValue = tagMenu ? (tagMenu.r === 'bulk' ? bulk.tags : rows[tagMenu.r]?.tags) || '' : '';
   const pickTag = (name) => {
@@ -225,6 +240,9 @@ export default function DataEntrySheet() {
           <h1 className="text-xl font-semibold text-[var(--text-primary)] leading-tight">Data Entry Sheet</h1>
           <div className="text-xs text-[var(--text-muted)]">Add many schools and contacts quickly — just like Excel</div>
         </div>
+        {user?.role === 'admin' && incTotal > 0 && (
+          <button className={btn} onClick={makeTasks} title="Normally runs by itself every Monday 9:30 am"><AlertTriangle className="h-4 w-4 text-amber-500" /> Weekly tasks now</button>
+        )}
         <button className={btn} onClick={toggleHelp} title="How this sheet works"><HelpCircle className="h-4 w-4" /> {help ? 'Hide help' : 'Help'}</button>
         <button className={btn} onClick={() => setRows(rs => [...rs, ...Array.from({ length: 10 }, blank)])}><Plus className="h-4 w-4" /> 10 rows</button>
         {savedCount > 0 && <button className={btn} onClick={clearSaved}>Remove saved ({savedCount})</button>}
@@ -260,7 +278,11 @@ export default function DataEntrySheet() {
         <input value={findQ} onChange={e => setFindQ(e.target.value)} onKeyDown={e => e.key === 'Enter' && loadExisting()}
           placeholder="School name or city (blank = all)" title="Rows open here with their IDs — change any cell, then Save"
           className="h-8 flex-1 min-w-[120px] px-2 rounded-md bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]" />
-        <button type="button" onClick={loadExisting} disabled={loading} className="h-8 px-3 rounded-md bg-[#e94560] text-white font-medium disabled:opacity-50">
+        <label className="inline-flex items-center gap-1 text-xs text-amber-600 font-medium cursor-pointer" title="Schools with a blank address, city, state, pincode, phone or no contact person">
+          <input type="checkbox" checked={onlyInc} onChange={e => setOnlyInc(e.target.checked)} />
+          <AlertTriangle className="h-3.5 w-3.5" /> Incomplete only{incTotal != null ? ` (${incTotal})` : ''}
+        </label>
+        <button type="button" onClick={() => loadExisting()} disabled={loading} className="h-8 px-3 rounded-md bg-[#e94560] text-white font-medium disabled:opacity-50">
           {loading ? 'Loading…' : 'Load'}
         </button>
       </div>
@@ -373,7 +395,7 @@ export default function DataEntrySheet() {
                     );
                   })}
                   <td className={`px-2 border border-[var(--border-color)] text-xs whitespace-nowrap ${row._err ? 'text-red-500' : 'text-emerald-600'}`}>
-                    {row._err ? `⚠ ${row._err}` : saved ? `✓ ${row._status || 'Saved'}` : row._dirty ? <span className="text-amber-600">Edited — press Save</span> : hasData(row) ? <span className="text-[var(--text-muted)]">Not saved yet</span> : ''}
+                    {row._err ? `⚠ ${row._err}` : saved ? <span className={String(row._status || '').startsWith('Missing') ? 'text-amber-600' : ''}>{String(row._status || '').startsWith('Missing') ? '⚠' : '✓'} {row._status || 'Saved'}</span> : row._dirty ? <span className="text-amber-600">Edited — press Save</span> : hasData(row) ? <span className="text-[var(--text-muted)]">Not saved yet</span> : ''}
                     {!row.school_id && hasData(row) && (
                       <button type="button" onClick={() => removeRow(r)} title="Remove this row" className="ml-2 align-middle text-[var(--text-muted)] hover:text-red-500"><X className="h-3.5 w-3.5 inline" /></button>
                     )}
