@@ -242,7 +242,9 @@ export default function DataEntrySheet() {
       return out;
     });
     const nameCol = EDIT.indexOf('name');
-    setTimeout(() => { let at = r + 1; focus(at, nameCol); }, 30);
+    let last = r;
+    while (last + 1 < rows.length && sameSchool(rows[last + 1], rows[r])) last += 1;
+    setTimeout(() => focus(last + 1, nameCol), 30);
   };
   const removeRow = (r) => setRows(rs => (rs.length > 1 ? rs.filter((_, i) => i !== r) : [blank()]));
   const errCount = rows.filter(r => r._err).length;
