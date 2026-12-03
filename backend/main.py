@@ -32,7 +32,7 @@ from fastapi import FastAPI, WebSocket, WebSocketDisconnect
 from fastapi.staticfiles import StaticFiles
 from starlette.middleware.cors import CORSMiddleware
 
-from database import db, connect_db, close_db
+from database import db, connect_db, close_db, SecondaryReadsMiddleware
 from auth_utils import hash_password, verify_password
 
 # ── Route modules ──────────────────────────────────────────────────────────────
@@ -78,6 +78,8 @@ from scheduler import start_scheduler
 
 # ── App instance ───────────────────────────────────────────────────────────────
 app = FastAPI(title="SmartShape Pro API", version="1.0.0")
+# Read-only (GET) requests read from a replica secondary — see database.py.
+app.add_middleware(SecondaryReadsMiddleware)
 
 ALLOWED_ORIGINS = [
     "http://localhost:3000",

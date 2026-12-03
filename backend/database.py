@@ -22,6 +22,59 @@ db_name = os.environ.get('DB_NAME', 'smartshape_prod')
 client = None
 db = None
 read_db = None
+_primary_db = None
+
+# ── Read routing ────────────────────────────────────────────────────────────
+# A request that only READS (HTTP GET) is served from a replica-set secondary;
+# everything else — every write, every POST/PUT/DELETE handler, every background
+# job — uses the primary exactly as before. Why: on this cluster the primary hands
+# back documents ~100x slower than a secondary (see `read_db` below), and a
+# secondary is only ~5 ms behind. Writes issued from inside a GET handler still go
+# to the primary (a read preference never redirects a write).
+# Switch it off without a deploy of code: set SECONDARY_READS=0 in the backend env.
+import contextvars
+_secondary_reads = contextvars.ContextVar("secondary_reads", default=False)
+SECONDARY_READS_ENABLED = os.environ.get("SECONDARY_READS", "1") != "0"
+# GET paths that must still read their own just-written data from the primary.
+_PRIMARY_ONLY_PREFIXES = ("/api/auth/", "/api/health")
+
+
+class _RoutedDB:
+    """Stands in for the Motor database. Attribute / item access is forwarded to
+    the primary handle, or to its secondary-reading twin while the current
+    request is marked read-only."""
+    __slots__ = ()
+
+    @staticmethod
+    def _handle():
+        return read_db if (_secondary_reads.get() and read_db is not None) else _primary_db
+
+    def __getattr__(self, name):
+        return getattr(self._handle(), name)
+
+    def __getitem__(self, name):
+        return self._handle()[name]
+
+    def __repr__(self):
+        return f"<RoutedDB secondary={_secondary_reads.get()}>"
+
+
+class SecondaryReadsMiddleware:
+    """Pure ASGI middleware: marks GET requests so their reads use a secondary."""
+
+    def __init__(self, app):
+        self.app = app
+
+    async def __call__(self, scope, receive, send):
+        if (SECONDARY_READS_ENABLED and scope.get("type") == "http" and scope.get("method") == "GET"
+                and not str(scope.get("path", "")).startswith(_PRIMARY_ONLY_PREFIXES)):
+            token = _secondary_reads.set(True)
+            try:
+                await self.app(scope, receive, send)
+            finally:
+                _secondary_reads.reset(token)
+        else:
+            await self.app(scope, receive, send)
 db_init_error = None
 try:
     if not mongo_url:
@@ -36,6 +89,8 @@ try:
     # reader(db); every write and every read-then-write stays on `db`.
     from pymongo import ReadPreference
     read_db = client.get_database(db_name, read_preference=ReadPreference.SECONDARY_PREFERRED)
+    _primary_db = db
+    db = _RoutedDB()          # same object for every module that does `from database import db`
 except Exception as e:
     db_init_error = str(e)
     logging.error(
