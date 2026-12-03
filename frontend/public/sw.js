@@ -1,5 +1,5 @@
 /* SmartShape Pro Service Worker v2 — offline-first shell + background sync */
-const CACHE_VERSION = 'ssp-v10';
+const CACHE_VERSION = 'ssp-v11';
 const STATIC_CACHE = `${CACHE_VERSION}-static`;
 const API_CACHE = `${CACHE_VERSION}-api`;
 const OFFLINE_URL = '/offline.html';
@@ -123,18 +123,27 @@ async function cacheFirst(req) {
   }
 }
 
+// API GETs: FRESH first. This used to answer from the cache whenever a copy
+// existed ("stale-while-revalidate"), so every screen showed the PREVIOUS visit's
+// data after a save — counts, lists and edits looked one step behind. Now the
+// network answers; the cached copy is used only when the network takes longer
+// than 4 s or is down (offline / weak signal in the field).
 async function staleWhileRevalidate(req) {
   const cache = await caches.open(API_CACHE);
   const cached = await cache.match(req);
-  const networkPromise = fetch(req).then((res) => {
+  const network = fetch(req).then((res) => {
     if (res && res.ok) cache.put(req, res.clone()).catch(() => {});
-    // Don't hide real HTTP errors — return them so the app handles auth/errors
-    return res;
-  }).catch(() => {
-    // Only use stale cache on genuine network failure (no internet)
-    return cached || fetch(req); // retry once, then let it fail naturally
+    return res;                       // real HTTP errors go to the app unchanged
   });
-  return cached || networkPromise;
+  if (!cached) return network;
+  network.catch(() => {});          // a late failure after we already answered is not an error
+  const slow = new Promise((resolve) => setTimeout(() => resolve(null), 4000));
+  try {
+    const first = await Promise.race([network, slow]);
+    return first || cached;           // too slow → last good copy (cache still refreshes)
+  } catch (e) {
+    return cached;                    // offline → last good copy
+  }
 }
 
 // ── Push notification receiver ─────────────────────────────────────────────
