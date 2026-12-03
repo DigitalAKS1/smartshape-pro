@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, FileSpreadsheet, FileText, MapPin, Users } from 'lucide-react';
+import { ArrowLeft, FileSpreadsheet, FileText, MapPin, Pencil, Share2, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 function AgingChip({ days }) {
@@ -11,7 +11,7 @@ function AgingChip({ days }) {
   return <span className={`inline-flex px-2.5 py-0.5 rounded-full text-[11px] font-medium ${cls}`}>{days}d since contact</span>;
 }
 
-export default function SchoolProfileHeader({ school, metrics, tk, rv, tagsList = [] }) {
+export default function SchoolProfileHeader({ school, metrics, tk, rv, tagsList = [], onEdit, onShareBrochure }) {
   const navigate = useNavigate();
 
   return (
@@ -19,7 +19,7 @@ export default function SchoolProfileHeader({ school, metrics, tk, rv, tagsList 
       <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 pt-5 pb-6">
 
         {/* Breadcrumb */}
-        <div className={`${rv()} flex items-center gap-2 mb-5`}>
+        <div className={`${rv()} flex flex-wrap items-center gap-2 mb-5`}>
           <button onClick={() => navigate(-1)}
             className={`inline-flex items-center gap-1.5 text-xs font-medium ${tk.tm} hover:text-[#e94560] transition-colors`}>
             <ArrowLeft className="h-3.5 w-3.5" />Back
@@ -27,9 +27,23 @@ export default function SchoolProfileHeader({ school, metrics, tk, rv, tagsList 
           <span className={`text-xs ${tk.tm} opacity-40`}>/</span>
           <span className={`text-xs ${tk.tm}`}>School Profile</span>
           {/* The most-used action on a school: always one click away, not inside the Leads tab. */}
+          {/* Everyday actions live here, at the top — not inside a card further down. */}
+          <span className="ml-auto" />
+          {onShareBrochure && (
+            <button onClick={onShareBrochure} data-testid="profile-share-brochure"
+              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border ${tk.border} text-sm font-medium ${tk.tm} hover:text-[#f97316] hover:border-[#f97316]`}>
+              <Share2 className="h-4 w-4" />Share brochure
+            </button>
+          )}
+          {onEdit && (
+            <button onClick={onEdit} data-testid="profile-edit-school" title="Edit this school's details"
+              className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border ${tk.border} text-sm font-medium ${tk.tm} hover:text-[#e94560] hover:border-[#e94560]`}>
+              <Pencil className="h-4 w-4" />Edit
+            </button>
+          )}
           <button onClick={() => navigate(`/data-entry?school_id=${school.school_id}`)}
             data-testid="profile-edit-in-table" title="Edit this school and all its contacts like Excel"
-            className={`ml-auto inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border ${tk.border} text-sm font-medium ${tk.tm} hover:text-[#e94560] hover:border-[#e94560]`}>
+            className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border ${tk.border} text-sm font-medium ${tk.tm} hover:text-[#e94560] hover:border-[#e94560]`}>
             <FileSpreadsheet className="h-4 w-4" />Edit in table
           </button>
           <button onClick={() => navigate(`/create-quotation?school_id=${school.school_id}`)}

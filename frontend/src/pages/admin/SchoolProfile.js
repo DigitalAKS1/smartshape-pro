@@ -271,7 +271,8 @@ export default function SchoolProfile() {
       <div className={`min-h-screen ${tk.page}`}>
 
         <RecheckNotice school={school} onDone={sp.reload} />
-        <SchoolProfileHeader school={school} metrics={metrics} tk={tk} rv={rv} tagsList={tagsList} />
+        <SchoolProfileHeader school={school} metrics={metrics} tk={tk} rv={rv} tagsList={tagsList}
+          onEdit={openEditSchool} onShareBrochure={() => setBrochureOpen(true)} />
 
         {/* Tab Bar */}
         <div className={`${tk.card} border-b ${tk.border} sticky top-0 z-20`}>
