@@ -153,9 +153,10 @@ async def send_now(request: Request):
 
 
 # ───────────── the single dashboard ─────────────
-DASH_ORDER = ("sales_report", "quotation_report", "agent_performance", "lead_pipeline", "call_report",
-              "missing_entry", "collection_report", "dispatch_report", "stock_report", "purchase_report",
-              "visit_report", "task_report")
+# The dashboard follows the same top-down structure as the report list.
+DASH_ORDER = ("monthly_trend", "sales_funnel", "agent_performance", "lead_pipeline", "package_mix", "region_sales",
+              "sales_report", "quotation_report", "followup_compliance", "call_report", "collection_report",
+              "dispatch_report", "stock_report", "purchase_report", "missing_entry", "task_report")
 
 
 def _pick(report: dict, label: str):
@@ -178,7 +179,7 @@ async def dashboard(request: Request, date_from: str = "", date_to: str = "", ag
                                              *[mr.run(db, k, dict(f)) for k in keys])
     by = dict(zip(keys, reports))
     alerts = []
-    for k, label, src, type_ in (("agent_performance", "Overdue follow-ups", "Overdue follow-ups", "num"),
+    for k, label, src, type_ in (("followup_compliance", "Overdue follow-ups", "Overdue", "num"),
                                  ("dispatch_report", "Orders awaiting dispatch", "Pending dispatch", "num"),
                                  ("collection_report", "Money still to collect", "Total due", "money"),
                                  ("missing_entry", "Incomplete records", "Incomplete records", "num"),

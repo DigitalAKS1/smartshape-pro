@@ -639,21 +639,381 @@ async def business_summary(db, f):
     }
 
 
-# key → (title, category, description, module that may open it, uses dates?, uses agent?, fn)
+# ═════════════════════ reports added for the full MIS structure ═════════════════════
+async def monthly_trend(db, f):
+    """Month by month across the chosen dates: is the business growing?"""
+    M = collections.defaultdict(collections.Counter)
+
+    def bump(ts, key, amount=1):
+        d = _day(ts)
+        if d and f["date_from"] <= d <= f["date_to"]:
+            M[d[:7]][key] += amount
+
+    async for l in db.leads.find({"is_deleted": {"$ne": True}, "created_at": _window(f)}, {"_id": 0, "created_at": 1, "assigned_to": 1}):
+        if _agent_ok(l.get("assigned_to"), f):
+            bump(l.get("created_at"), "leads")
+    async for n in db.call_notes.find({"created_at": _window(f)}, {"_id": 0, "created_at": 1, "created_by": 1, "type": 1}):
+        if (n.get("type") or "call") == "call" and _agent_ok(n.get("created_by"), f):
+            bump(n.get("created_at"), "calls")
+    async for q in db.quotations.find({"created_at": _window(f)}, {"_id": 0, "created_at": 1, "grand_total": 1, "sales_person_email": 1, "created_by": 1}):
+        if _agent_ok(q.get("sales_person_email") or q.get("created_by"), f):
+            bump(q.get("created_at"), "quotes")
+            bump(q.get("created_at"), "quote_value", _num(q.get("grand_total")))
+    owner = {}
+    async for o in db.orders.find({}, {"_id": 0, "order_id": 1, "created_at": 1, "grand_total": 1, "order_status": 1, "sales_person_email": 1, "created_by": 1}):
+        e = o.get("sales_person_email") or o.get("created_by") or ""
+        owner[o.get("order_id")] = e
+        if o.get("order_status") != "cancelled" and _agent_ok(e, f):
+            bump(o.get("created_at"), "orders")
+            bump(o.get("created_at"), "order_value", _num(o.get("grand_total")))
+    async for pay in db.payments.find({}, {"_id": 0, "order_id": 1, "amount": 1, "payment_date": 1, "created_at": 1}):
+        if _agent_ok(owner.get(pay.get("order_id"), ""), f):
+            bump(pay.get("payment_date") or pay.get("created_at"), "received", _num(pay.get("amount")))
+    rows = []
+    for m in sorted(M):
+        c = M[m]
+        rows.append({"month": m, "leads": c["leads"], "calls": c["calls"], "quotes": c["quotes"],
+                     "quote_value": round(c["quote_value"]), "orders": c["orders"], "order_value": round(c["order_value"]),
+                     "received": round(c["received"]), "conversion": _pct(c["orders"], c["quotes"])})
+    best = max(rows, key=lambda r: r["order_value"], default=None)
+    return {
+        "columns": [_col("month", "Month"), _col("leads", "New Leads", "num"), _col("calls", "Calls", "num"),
+                    _col("quotes", "Quotations", "num"), _col("quote_value", "Quoted Value", "money"),
+                    _col("orders", "Orders", "num"), _col("order_value", "Order Value", "money"),
+                    _col("received", "Money Received", "money"), _col("conversion", "Quote→Order %", "pct")],
+        "rows": rows,
+        "summary": [{"label": "Months", "value": len(rows), "type": "num"},
+                    {"label": "Total order value", "value": sum(r["order_value"] for r in rows), "type": "money"},
+                    {"label": "Average per month", "value": round(sum(r["order_value"] for r in rows) / len(rows)) if rows else 0, "type": "money"},
+                    {"label": "Best month", "value": best["month"] if best else "—", "type": "text"}],
+        "chart": {"type": "line", "x": "month", "data": rows,
+                  "series": [{"key": "quote_value", "label": "Quoted value"}, {"key": "order_value", "label": "Order value"}]},
+        "note": "Choose 'This financial year' or 'Last financial year' to see the full trend.",
+    }
+
+
+async def sales_funnel(db, f):
+    """Lead → quotation → order, per agent: where do deals drop off?"""
+    people = await _people(db)
+    A = collections.defaultdict(collections.Counter)
+    lead_owner = {}
+    async for l in db.leads.find({"is_deleted": {"$ne": True}}, {"_id": 0, "lead_id": 1, "assigned_to": 1, "created_at": 1, "stage": 1}):
+        lead_owner[l.get("lead_id")] = l.get("assigned_to") or ""
+        if _inside(l.get("created_at"), f):
+            e = l.get("assigned_to") or ""
+            A[e]["leads"] += 1
+            if l.get("stage") not in (None, "", "new"):
+                A[e]["contacted"] += 1
+            if l.get("stage") == "lost":
+                A[e]["lost"] += 1
+    async for q in db.quotations.find({"created_at": _window(f)}, {"_id": 0, "created_at": 1, "sales_person_email": 1, "created_by": 1, "grand_total": 1}):
+        if _inside(q.get("created_at"), f):
+            e = q.get("sales_person_email") or q.get("created_by") or ""
+            A[e]["quotes"] += 1
+            A[e]["quote_value"] += _num(q.get("grand_total"))
+    async for o in db.orders.find({"created_at": _window(f)}, {"_id": 0, "created_at": 1, "sales_person_email": 1, "created_by": 1, "grand_total": 1, "order_status": 1}):
+        if _inside(o.get("created_at"), f) and o.get("order_status") != "cancelled":
+            e = o.get("sales_person_email") or o.get("created_by") or ""
+            A[e]["orders"] += 1
+            A[e]["order_value"] += _num(o.get("grand_total"))
+    rows = []
+    for e, c in A.items():
+        if not e or not _agent_ok(e, f):
+            continue
+        rows.append({"agent": _who(e, people), "leads": c["leads"], "contacted": c["contacted"], "quotes": c["quotes"],
+                     "orders": c["orders"], "lost": c["lost"], "lead_to_quote": _pct(c["quotes"], c["leads"]),
+                     "quote_to_order": _pct(c["orders"], c["quotes"]), "quote_value": round(c["quote_value"]),
+                     "order_value": round(c["order_value"]),
+                     "avg_order": round(c["order_value"] / c["orders"]) if c["orders"] else 0})
+    rows.sort(key=lambda r: (-r["orders"], -r["quotes"]))
+    tot = {k: sum(r[k] for r in rows) for k in ("leads", "contacted", "quotes", "orders")}
+    return {
+        "columns": [_col("agent", "Agent"), _col("leads", "New Leads", "num"), _col("contacted", "Worked On", "num"),
+                    _col("quotes", "Quotations", "num"), _col("orders", "Orders", "num"), _col("lost", "Lost", "num"),
+                    _col("lead_to_quote", "Quotes per 100 Leads", "pct"), _col("quote_to_order", "Quote→Order %", "pct"),
+                    _col("quote_value", "Quoted Value", "money"), _col("order_value", "Order Value", "money"),
+                    _col("avg_order", "Average Order", "money")],
+        "rows": rows,
+        "summary": [{"label": "New leads", "value": tot["leads"], "type": "num"},
+                    {"label": "Quotations", "value": tot["quotes"], "type": "num"},
+                    {"label": "Orders", "value": tot["orders"], "type": "num"},
+                    {"label": "Quote→Order", "value": _pct(tot["orders"], tot["quotes"]), "type": "pct"}],
+        "chart": {"type": "bar", "x": "step", "series": [{"key": "count", "label": "Count"}],
+                  "data": [{"step": "New leads", "count": tot["leads"]}, {"step": "Worked on", "count": tot["contacted"]},
+                           {"step": "Quotations", "count": tot["quotes"]}, {"step": "Orders", "count": tot["orders"]}]},
+        "note": "'Worked On' = new leads that moved beyond the New stage. Quotations and orders are counted by their own date, not the lead's.",
+    }
+
+
+async def _school_place(db) -> dict:
+    return {s["school_id"]: s async for s in db.schools.find({}, {"_id": 0, "school_id": 1, "state": 1, "city": 1, "school_name": 1, "assigned_to": 1})}
+
+
+async def region_sales(db, f):
+    """State and city wise: where does the business come from?"""
+    place = await _school_place(db)
+    R = collections.defaultdict(collections.Counter)
+
+    def where(doc):
+        sch = place.get(doc.get("school_id")) or {}
+        return (str(doc.get("state") or sch.get("state") or "").strip() or "(state not filled)",
+                str(doc.get("city") or sch.get("city") or "").strip() or "(city not filled)")
+
+    async for q in db.quotations.find({"created_at": _window(f)}, {"_id": 0, "created_at": 1, "grand_total": 1, "state": 1, "city": 1, "school_id": 1, "sales_person_email": 1, "created_by": 1}):
+        if _inside(q.get("created_at"), f) and _agent_ok(q.get("sales_person_email") or q.get("created_by"), f):
+            k = where(q)
+            R[k]["quotes"] += 1
+            R[k]["quote_value"] += _num(q.get("grand_total"))
+    async for o in db.orders.find({"created_at": _window(f)}, {"_id": 0, "created_at": 1, "grand_total": 1, "school_id": 1, "order_status": 1, "sales_person_email": 1, "created_by": 1}):
+        if _inside(o.get("created_at"), f) and o.get("order_status") != "cancelled" and _agent_ok(o.get("sales_person_email") or o.get("created_by"), f):
+            k = where(o)
+            R[k]["orders"] += 1
+            R[k]["order_value"] += _num(o.get("grand_total"))
+    rows = [{"state": st, "city": ct, "quotes": c["quotes"], "quote_value": round(c["quote_value"]), "orders": c["orders"],
+             "order_value": round(c["order_value"]), "conversion": _pct(c["orders"], c["quotes"])} for (st, ct), c in R.items()]
+    rows.sort(key=lambda r: (-r["order_value"], -r["quote_value"]))
+    by_state = collections.Counter()
+    for r in rows:
+        by_state[r["state"]] += r["order_value"] or 0
+    quoted_state = collections.Counter()
+    for r in rows:
+        quoted_state[r["state"]] += r["quote_value"]
+    top = [k for k, _ in quoted_state.most_common(10)]
+    return {
+        "columns": [_col("state", "State"), _col("city", "City"), _col("quotes", "Quotations", "num"),
+                    _col("quote_value", "Quoted Value", "money"), _col("orders", "Orders", "num"),
+                    _col("order_value", "Order Value", "money"), _col("conversion", "Quote→Order %", "pct")],
+        "rows": rows,
+        "summary": [{"label": "States", "value": len({r["state"] for r in rows}), "type": "num"},
+                    {"label": "Cities", "value": len(rows), "type": "num"},
+                    {"label": "Quoted value", "value": sum(r["quote_value"] for r in rows), "type": "money"},
+                    {"label": "Order value", "value": sum(r["order_value"] for r in rows), "type": "money"}],
+        "chart": {"type": "bar", "x": "state", "series": [{"key": "quote_value", "label": "Quoted value"}, {"key": "order_value", "label": "Order value"}],
+                  "data": [{"state": st, "quote_value": round(quoted_state[st]), "order_value": round(by_state[st])} for st in top]},
+        "note": "Place comes from the quotation; if blank there, from the school record.",
+    }
+
+
+async def package_mix(db, f):
+    """Which package is quoted, and which one actually sells?"""
+    P = collections.defaultdict(collections.Counter)
+    async for q in db.quotations.find({"created_at": _window(f)}, {"_id": 0, "created_at": 1, "grand_total": 1, "package_name": 1, "sales_person_email": 1, "created_by": 1}):
+        if _inside(q.get("created_at"), f) and _agent_ok(q.get("sales_person_email") or q.get("created_by"), f):
+            k = str(q.get("package_name") or "").strip() or "(no package)"
+            P[k]["quotes"] += 1
+            P[k]["quote_value"] += _num(q.get("grand_total"))
+    async for o in db.orders.find({"created_at": _window(f)}, {"_id": 0, "created_at": 1, "grand_total": 1, "package_name": 1, "order_status": 1, "sales_person_email": 1, "created_by": 1}):
+        if _inside(o.get("created_at"), f) and o.get("order_status") != "cancelled" and _agent_ok(o.get("sales_person_email") or o.get("created_by"), f):
+            k = str(o.get("package_name") or "").strip() or "(no package)"
+            P[k]["orders"] += 1
+            P[k]["order_value"] += _num(o.get("grand_total"))
+    total = sum(c["order_value"] for c in P.values()) or 0
+    rows = [{"package": k, "quotes": c["quotes"], "quote_value": round(c["quote_value"]), "orders": c["orders"],
+             "order_value": round(c["order_value"]), "win_rate": _pct(c["orders"], c["quotes"]),
+             "share": _pct(c["order_value"], total), "avg_order": round(c["order_value"] / c["orders"]) if c["orders"] else 0}
+            for k, c in P.items()]
+    rows.sort(key=lambda r: (-r["order_value"], -r["quotes"]))
+    return {
+        "columns": [_col("package", "Package"), _col("quotes", "Quotations", "num"), _col("quote_value", "Quoted Value", "money"),
+                    _col("orders", "Orders", "num"), _col("order_value", "Order Value", "money"), _col("win_rate", "Win %", "pct"),
+                    _col("share", "Share of Sales %", "pct"), _col("avg_order", "Average Order", "money")],
+        "rows": rows,
+        "summary": [{"label": "Packages", "value": len(rows), "type": "num"},
+                    {"label": "Best seller", "value": rows[0]["package"] if rows and rows[0]["orders"] else "—", "type": "text"},
+                    {"label": "Order value", "value": sum(r["order_value"] for r in rows), "type": "money"}],
+        "chart": {"type": "bar", "x": "package", "data": rows[:10],
+                  "series": [{"key": "quotes", "label": "Quotations"}, {"key": "orders", "label": "Orders"}]},
+        "note": "",
+    }
+
+
+async def school_sales(db, f):
+    """Customer-wise: every school that was quoted or ordered, with value and balance."""
+    people = await _people(db)
+    place = await _school_place(db)
+    S = collections.defaultdict(collections.Counter)
+    last = {}
+    names = {}
+
+    def key(doc):
+        k = doc.get("school_id") or f"name:{doc.get('school_name', '')}"
+        names.setdefault(k, doc.get("school_name") or (place.get(k) or {}).get("school_name", ""))
+        return k
+
+    async for q in db.quotations.find({"created_at": _window(f)}, {"_id": 0, "created_at": 1, "grand_total": 1, "school_id": 1, "school_name": 1, "sales_person_email": 1, "created_by": 1}):
+        if _inside(q.get("created_at"), f) and _agent_ok(q.get("sales_person_email") or q.get("created_by"), f):
+            k = key(q)
+            S[k]["quotes"] += 1
+            S[k]["quote_value"] += _num(q.get("grand_total"))
+    async for o in db.orders.find({"created_at": _window(f)}, {"_id": 0, "created_at": 1, "grand_total": 1, "school_id": 1, "school_name": 1, "order_status": 1, "total_paid": 1, "payment_received": 1, "sales_person_email": 1, "created_by": 1}):
+        if _inside(o.get("created_at"), f) and o.get("order_status") != "cancelled" and _agent_ok(o.get("sales_person_email") or o.get("created_by"), f):
+            k = key(o)
+            S[k]["orders"] += 1
+            S[k]["order_value"] += _num(o.get("grand_total"))
+            S[k]["paid"] += _num(o.get("total_paid") or o.get("payment_received"))
+            last[k] = max(last.get(k, ""), _day(o.get("created_at")))
+    rows = []
+    for k, c in S.items():
+        sch = place.get(k) or {}
+        rows.append({"school": names.get(k, ""), "city": sch.get("city", ""), "state": sch.get("state", ""),
+                     "owner": _who(sch.get("assigned_to"), people) if sch.get("assigned_to") else "",
+                     "quotes": c["quotes"], "quote_value": round(c["quote_value"]), "orders": c["orders"],
+                     "order_value": round(c["order_value"]), "paid": round(c["paid"]),
+                     "balance": round(max(c["order_value"] - c["paid"], 0)), "last_order": last.get(k, ""),
+                     "kind": "Customer" if c["orders"] else "Quoted only"})
+    rows.sort(key=lambda r: (-r["order_value"], -r["quote_value"]))
+    buyers = [r for r in rows if r["orders"]]
+    return {
+        "columns": [_col("school", "School"), _col("city", "City"), _col("state", "State"), _col("owner", "Owner"),
+                    _col("kind", "Type"), _col("quotes", "Quotations", "num"), _col("quote_value", "Quoted Value", "money"),
+                    _col("orders", "Orders", "num"), _col("order_value", "Order Value", "money"),
+                    _col("paid", "Received", "money"), _col("balance", "Balance", "money"), _col("last_order", "Last Order", "date")],
+        "rows": rows,
+        "summary": [{"label": "Schools quoted", "value": len(rows), "type": "num"},
+                    {"label": "Schools that ordered", "value": len(buyers), "type": "num"},
+                    {"label": "Order value", "value": sum(r["order_value"] for r in buyers), "type": "money"},
+                    {"label": "Balance due", "value": sum(r["balance"] for r in buyers), "type": "money"}],
+        "chart": {"type": "bar", "x": "school", "series": [{"key": "order_value", "label": "Order value"}],
+                  "data": [{"school": r["school"][:22], "order_value": r["order_value"]} for r in buyers[:10]]},
+        "note": "The chart shows the ten biggest customers of the period.",
+    }
+
+
+async def followup_compliance(db, f):
+    """Is every open lead given a next step — and is the team keeping to it?"""
+    people = await _people(db)
+    today = datetime.now(IST).date().isoformat()
+    A = collections.defaultdict(collections.Counter)
+    async for l in db.leads.find({"is_deleted": {"$ne": True}, "stage": {"$in": list(OPEN_STAGES)}}, {"_id": 0, "assigned_to": 1, "next_followup_date": 1, "last_activity_date": 1, "created_at": 1}):
+        e = l.get("assigned_to") or ""
+        if not _agent_ok(e, f):
+            continue
+        A[e]["open"] += 1
+        fu = str(l.get("next_followup_date") or "")[:10]
+        if not fu:
+            A[e]["none"] += 1
+        elif fu < today:
+            A[e]["overdue"] += 1
+        elif fu == today:
+            A[e]["today"] += 1
+        else:
+            A[e]["planned"] += 1
+        la = _day(l.get("last_activity_date") or l.get("created_at"))
+        if la and (date.fromisoformat(today) - date.fromisoformat(la)).days > 30:
+            A[e]["dead30"] += 1
+    rows = [{"agent": _who(e, people), "open": c["open"], "planned": c["planned"], "today": c["today"], "overdue": c["overdue"],
+             "none": c["none"], "dead30": c["dead30"], "compliance": _pct(c["planned"] + c["today"], c["open"])} for e, c in A.items()]
+    rows.sort(key=lambda r: (r["compliance"], -r["open"]))
+    tot = {k: sum(r[k] for r in rows) for k in ("open", "planned", "today", "overdue", "none")}
+    return {
+        "columns": [_col("agent", "Agent"), _col("open", "Open Leads", "num"), _col("planned", "Follow-up Planned", "num"),
+                    _col("today", "Due Today", "num"), _col("overdue", "Overdue", "num"), _col("none", "No Follow-up Date", "num"),
+                    _col("dead30", "No Activity 30d+", "num"), _col("compliance", "On Track %", "pct")],
+        "rows": rows,
+        "summary": [{"label": "Open leads", "value": tot["open"], "type": "num"},
+                    {"label": "On track", "value": _pct(tot["planned"] + tot["today"], tot["open"]), "type": "pct"},
+                    {"label": "Overdue", "value": tot["overdue"], "type": "num"},
+                    {"label": "No follow-up date", "value": tot["none"], "type": "num"}],
+        "chart": {"type": "bar", "x": "agent", "data": rows[:12], "stacked": True,
+                  "series": [{"key": "planned", "label": "Planned"}, {"key": "today", "label": "Due today"},
+                             {"key": "overdue", "label": "Overdue"}, {"key": "none", "label": "No date"}]},
+        "note": "A snapshot as of today (dates are not applied). On Track = open leads with a follow-up planned for today or later.",
+    }
+
+
+async def payment_register(db, f):
+    """Every payment received in the period."""
+    people = await _people(db)
+    orders = {o["order_id"]: o async for o in db.orders.find({}, {"_id": 0, "order_id": 1, "order_number": 1, "school_name": 1, "sales_person_email": 1, "created_by": 1})}
+    rows, by = [], collections.Counter()
+    async for pmt in db.payments.find({}, {"_id": 0}).sort("payment_date", -1):
+        o = orders.get(pmt.get("order_id")) or {}
+        e = o.get("sales_person_email") or o.get("created_by") or ""
+        when = pmt.get("payment_date") or pmt.get("created_at")
+        if not _inside(when, f) or not _agent_ok(e, f):
+            continue
+        mode = str(pmt.get("method") or "not recorded").upper()
+        by[mode] += _num(pmt.get("amount"))
+        rows.append({"date": _day(when), "order_no": o.get("order_number", ""), "school": o.get("school_name", ""),
+                     "agent": _who(e, people) if e else "", "amount": round(_num(pmt.get("amount"))), "mode": mode,
+                     "reference": str(pmt.get("reference") or ""), "recorded_by": _who(pmt.get("recorded_by"), people) if pmt.get("recorded_by") else "",
+                     "note": str(pmt.get("notes") or "")[:160]})
+    return {
+        "columns": [_col("date", "Date", "date"), _col("order_no", "Order No."), _col("school", "School"), _col("agent", "Sales Person"),
+                    _col("amount", "Amount", "money"), _col("mode", "Mode"), _col("reference", "Reference"),
+                    _col("recorded_by", "Recorded By"), _col("note", "Note")],
+        "rows": rows,
+        "summary": [{"label": "Payments", "value": len(rows), "type": "num"},
+                    {"label": "Money received", "value": sum(r["amount"] for r in rows), "type": "money"},
+                    {"label": "Biggest payment", "value": max((r["amount"] for r in rows), default=0), "type": "money"}],
+        "chart": {"type": "pie", "x": "mode", "series": [{"key": "amount", "label": "Amount"}],
+                  "data": [{"mode": k, "amount": round(v)} for k, v in by.most_common()]},
+        "note": "Payments entered against orders in Orders → Record Payment.",
+    }
+
+
+async def stock_movement(db, f):
+    """What came in, what went out and what was corrected."""
+    rows, by = [], collections.Counter()
+    async for m in db.stock_movements.find({"movement_date": _window(f)}, {"_id": 0}).sort("movement_date", -1):
+        if not _inside(m.get("movement_date"), f):
+            continue
+        t = str(m.get("movement_type") or "").replace("_", " ").title()
+        qty = _num(m.get("quantity"))
+        by[t] += abs(qty)
+        rows.append({"date": _day(m.get("movement_date")), "code": m.get("die_code", ""), "item": m.get("die_name", ""),
+                     "type": t, "qty": qty, "reference": str(m.get("reference_number") or ""),
+                     "person": str(m.get("sales_person_name") or "") if m.get("sales_person_name") not in (None, "None") else "",
+                     "note": str(m.get("notes") or "")[:160]})
+    return {
+        "columns": [_col("date", "Date", "date"), _col("code", "Code"), _col("item", "Item"), _col("type", "Movement"),
+                    _col("qty", "Quantity", "num"), _col("reference", "Reference"), _col("person", "Person"), _col("note", "Note")],
+        "rows": rows,
+        "summary": [{"label": "Movements", "value": len(rows), "type": "num"},
+                    {"label": "Items touched", "value": len({r["code"] for r in rows}), "type": "num"},
+                    {"label": "Units moved", "value": sum(abs(r["qty"]) for r in rows), "type": "num"}],
+        "chart": {"type": "bar", "x": "type", "series": [{"key": "units", "label": "Units"}],
+                  "data": [{"type": k, "units": v} for k, v in by.most_common()]},
+        "note": "",
+    }
+
+
+# ══════════════════════════ THE MIS STRUCTURE ══════════════════════════
+# Six sections, top-down — the order a business is reviewed in:
+#   1 Owner's View  → is the business healthy, and which way is it moving?
+#   2 Sales         → where do deals come from, who closes them, what sells, where?
+#   3 Team Activity → is the team doing the work that produces sales?
+#   4 Money         → what came in, and what is still owed?
+#   5 Operations    → can we deliver: dispatch, purchase, stock?
+#   6 Data Quality  → can the numbers above be trusted?
+# key → (title, section, the question it answers, module that may open it, uses dates?, uses agent?, fn)
 REPORTS = {
-    "business_summary": ("Business Summary", "Daily / Weekly / Monthly", "Every headline number for the period next to the period before it — the daily, weekly or monthly review on one page.", "analytics", True, True, business_summary),
-    "agent_performance": ("Agent Performance", "Sales Team", "Leads, calls, visits, quotations, orders and conversion per sales person.", "analytics", True, True, agent_performance),
-    "call_report": ("Call Report", "Sales Team", "Every call logged, by agent, with outcome — and calls per day.", "leads", True, True, call_report),
-    "lead_pipeline": ("Lead Pipeline", "Sales Team", "Leads by stage for each agent, win rate and leads going cold.", "leads", False, True, lead_pipeline),
-    "visit_report": ("Visit Report", "Sales Team", "Field visits planned and completed, with check-in details.", "field_sales", True, True, visit_report),
-    "missing_entry": ("Missing Entry Report", "Data Quality", "What each agent left incomplete: schools, contacts, leads and quotations with the missing fields.", "leads", True, True, missing_entry),
-    "sales_report": ("Sales Report", "Sales & Money", "Orders with value, money received and balance; sales by month.", "quotations", True, True, sales_report),
-    "quotation_report": ("Quotation Report", "Sales & Money", "All quotations with status, value and how long they have been open.", "quotations", True, True, quotation_report),
-    "collection_report": ("Collection / Outstanding", "Sales & Money", "Orders with balance due, with ageing buckets.", "accounts", False, True, collection_report),
-    "dispatch_report": ("Dispatch Report", "Operations", "Orders dispatched and pending, days taken, courier and tracking.", "quotations", True, False, dispatch_report),
-    "purchase_report": ("Purchase Report", "Operations", "Purchase orders by vendor with ordered, received and pending quantity.", "procurement", True, False, purchase_report),
-    "stock_report": ("Stock Report", "Operations", "Stock, reserved, available and what to buy for every item.", "inventory", False, False, stock_report),
-    "task_report": ("Task Report", "Operations", "Delegation tasks completed, pending and overdue per employee.", "delegation", True, False, task_report),
+    "business_summary": ("Business Summary", "1 · Owner's View", "Every headline number for the period next to the period before it — the daily, weekly or monthly review on one page.", "analytics", True, True, business_summary),
+    "monthly_trend": ("Monthly Trend", "1 · Owner's View", "Month by month: leads, calls, quotations, orders and money received. Is the business growing?", "analytics", True, True, monthly_trend),
+
+    "sales_funnel": ("Sales Funnel", "2 · Sales", "Lead → quotation → order for each agent. Where do deals drop off?", "leads", True, True, sales_funnel),
+    "agent_performance": ("Agent Performance", "2 · Sales", "Leads, calls, visits, quotations, orders and conversion per sales person.", "analytics", True, True, agent_performance),
+    "lead_pipeline": ("Lead Pipeline", "2 · Sales", "Open leads by stage for each agent, win rate and leads going cold.", "leads", False, True, lead_pipeline),
+    "quotation_report": ("Quotation Register", "2 · Sales", "Every quotation with status, value and how long it has been open.", "quotations", True, True, quotation_report),
+    "sales_report": ("Sales (Order) Register", "2 · Sales", "Every order with value, money received and balance; sales by month.", "quotations", True, True, sales_report),
+    "package_mix": ("Package / Product Mix", "2 · Sales", "Which package is quoted most, and which one actually sells?", "quotations", True, True, package_mix),
+    "region_sales": ("Region-wise Sales", "2 · Sales", "State and city wise quotations and orders. Where does the business come from?", "quotations", True, True, region_sales),
+    "school_sales": ("School-wise Sales", "2 · Sales", "Customer-wise: every school quoted or ordered, with value, balance and last order.", "quotations", True, True, school_sales),
+
+    "call_report": ("Call Register", "3 · Team Activity", "Every call logged, by agent, with outcome — and calls per day.", "leads", True, True, call_report),
+    "visit_report": ("Visit Register", "3 · Team Activity", "Field visits planned and completed, with check-in details.", "field_sales", True, True, visit_report),
+    "followup_compliance": ("Follow-up Discipline", "3 · Team Activity", "Does every open lead have a next step, and is the team keeping to it?", "leads", False, True, followup_compliance),
+    "task_report": ("Task Completion", "3 · Team Activity", "Delegation tasks completed, pending and overdue per employee.", "delegation", True, False, task_report),
+
+    "collection_report": ("Outstanding / Ageing", "4 · Money", "Orders with balance still to collect, by how old they are.", "accounts", False, True, collection_report),
+    "payment_register": ("Payment Register", "4 · Money", "Every payment received in the period, with mode and reference.", "accounts", True, True, payment_register),
+
+    "dispatch_report": ("Dispatch Status", "5 · Operations", "Orders dispatched and pending, days taken, courier and tracking.", "quotations", True, False, dispatch_report),
+    "purchase_report": ("Purchase Register", "5 · Operations", "Purchase orders by vendor with ordered, received and pending quantity.", "procurement", True, False, purchase_report),
+    "stock_report": ("Stock Position", "5 · Operations", "Stock, reserved, available and what to buy for every item.", "inventory", False, False, stock_report),
+    "stock_movement": ("Stock Movement", "5 · Operations", "What came in, went out and was corrected, item by item.", "inventory", True, False, stock_movement),
+
+    "missing_entry": ("Missing Entry Report", "6 · Data Quality", "What each agent left incomplete: schools, contacts, leads and quotations with the missing fields.", "leads", True, True, missing_entry),
 }
 
 

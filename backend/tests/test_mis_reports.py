@@ -152,9 +152,9 @@ def test_admin_downloads_named_files(db, monkeypatch):
     _as(ADMIN, monkeypatch)
     assert len(_run(mis.catalogue(_Req()))["reports"]) == len(mr.REPORTS)
     x = _run(mis.run_report("sales_report", _Req(), date_from=TODAY, date_to=TODAY, format="xlsx"))
-    assert f"Sales_Report_{TODAY}_to_{TODAY}.xlsx" in x.headers["content-disposition"]
+    assert f"Sales_Order_Register_{TODAY}_to_{TODAY}.xlsx" in x.headers["content-disposition"]
     p = _run(mis.run_report("stock_report", _Req(), format="pdf"))
-    assert p.body[:5] == b"%PDF-" and "Stock_Report_" in p.headers["content-disposition"]
+    assert p.body[:5] == b"%PDF-" and "Stock_Position_" in p.headers["content-disposition"]
     with pytest.raises(HTTPException):
         _run(mis.run_report("nope", _Req()))
 
@@ -217,7 +217,7 @@ def test_summary_compares_with_previous_period_and_send_builds_attachments(db):
     assert res["ok"] is True and sent["to"] == ["boss@x.in"] and sent["subject"].startswith("Daily MIS Report")
     names = [f[0] for f in sent["files"]]
     assert any(n.startswith("Business_Summary") and n.endswith(".pdf") for n in names)
-    assert any(n.startswith("Sales_Report") and n.endswith(".xlsx") for n in names) and "Metric" in sent["html"]
+    assert any(n.startswith("Sales_Order_Register") and n.endswith(".xlsx") for n in names) and "Metric" in sent["html"]
     assert _run(ms.load(db))["last_sent"]["daily"] == TODAY                            # will not send twice
     assert _run(db.mis_report_runs.count_documents({})) == 2
 
@@ -229,6 +229,7 @@ def test_dashboard_has_kpis_alerts_and_a_card_per_allowed_report(db, monkeypatch
     assert next(k for k in d["kpis"] if k["metric"] == "Order value")["current"] == 1000
     al = {a["label"]: a for a in d["alerts"]}
     assert al["Money still to collect"]["value"] == 600 and al["Orders awaiting dispatch"]["value"] == 1
+    assert al["Overdue follow-ups"]["report"] == "followup_compliance" and al["Overdue follow-ups"]["value"] == 1
     assert al["Items out of stock"]["report"] == "stock_report" and d["previous"]["date_to"] < TODAY
     _as(REP, monkeypatch)                                   # a rep: own numbers, only reports of her modules
     r = _run(mis.dashboard(_Req(), date_from=TODAY, date_to=TODAY, agent="amy@x.in"))
@@ -266,3 +267,37 @@ def test_filter_param_through_the_route(db, monkeypatch):
     with pytest.raises(HTTPException) as e:
         _run(mis.run_report("sales_report", _Req(), flt="{not json"))
     assert e.value.status_code == 400
+
+
+# ───────────── the full MIS structure ─────────────
+def test_structure_has_six_ordered_sections():
+    sections = list(dict.fromkeys(v[1] for v in mr.REPORTS.values()))
+    assert [x[0] for x in sections] == ["1", "2", "3", "4", "5", "6"] and len(mr.REPORTS) == 21
+    assert all(len(v) == 7 and v[2].strip() for v in mr.REPORTS.values())
+
+
+def test_funnel_region_package_school_and_followup_numbers(db):
+    _run(db.schools.update_one({"school_id": "s1"}, {"$set": {"state": "Delhi", "city": "Delhi"}}))
+    _run(db.quotations.update_one({"quote_number": "Q-1"}, {"$set": {"school_id": "s1", "package_name": "ULTIMATE", "state": "Delhi", "city": "Delhi"}}))
+    _run(db.orders.update_one({"order_id": "o1"}, {"$set": {"school_id": "s1", "package_name": "ULTIMATE"}}))
+    _run(db.payments.insert_one({"order_id": "o1", "amount": 400, "method": "upi", "payment_date": TS, "reference": "U1"}))
+    _run(db.stock_movements.insert_one({"die_code": "A1", "die_name": "Rose", "movement_type": "stock_in", "quantity": 5, "movement_date": TS}))
+    fu = _run(mr.run(db, "sales_funnel", dict(F)))
+    rep = next(x for x in fu["rows"] if x["agent"] == "Rep")
+    assert (rep["leads"], rep["quotes"], rep["orders"], rep["quote_to_order"]) == (1, 1, 1, 100.0)
+    rg = _run(mr.run(db, "region_sales", dict(F)))
+    d = next(x for x in rg["rows"] if x["state"] == "Delhi")
+    assert (d["quotes"], d["orders"], d["order_value"]) == (1, 1, 1000)
+    pk = _run(mr.run(db, "package_mix", dict(F)))
+    assert pk["rows"][0]["package"] == "ULTIMATE" and pk["rows"][0]["win_rate"] == 100.0 and pk["rows"][0]["share"] == 100.0
+    sc = _run(mr.run(db, "school_sales", dict(F)))
+    top = sc["rows"][0]
+    assert (top["school"], top["kind"], top["balance"]) == ("Full School", "Customer", 600)
+    fc = _run(mr.run(db, "followup_compliance", dict(F)))
+    by = {x["agent"]: x for x in fc["rows"]}
+    assert by["Rep"]["overdue"] == 1 and by["Amy"]["none"] == 1
+    pr = _run(mr.run(db, "payment_register", dict(F)))
+    assert [(x["order_no"], x["amount"], x["mode"]) for x in pr["rows"]] == [("ORD-1", 400, "UPI")]
+    assert _run(mr.run(db, "stock_movement", dict(F)))["rows"][0]["type"] == "Stock In"
+    mt = _run(mr.run(db, "monthly_trend", dict(F)))
+    assert mt["rows"][0]["month"] == TODAY[:7] and mt["rows"][0]["order_value"] == 1000 and mt["rows"][0]["received"] == 400
