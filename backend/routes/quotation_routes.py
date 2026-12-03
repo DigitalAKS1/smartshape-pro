@@ -18,6 +18,34 @@ from notify import notify_user
 
 router = APIRouter()
 
+# The quotation's own address/city/state/pincode is the BILLING address. Goods go
+# there too unless shipping_same_as_billing is False, in which case these apply.
+SHIP_KEYS = ("shipping_same_as_billing", "shipping_name", "shipping_address", "shipping_city",
+             "shipping_state", "shipping_pincode", "shipping_phone")
+
+
+def shipping_fields(body: dict) -> dict:
+    """Clean ship-to fields from a request body. Unset / true / no street → same as billing."""
+    same = body.get("shipping_same_as_billing")
+    street = str(body.get("shipping_address") or "").strip()
+    if same is not False or not street:
+        return {"shipping_same_as_billing": True}
+    out = {"shipping_same_as_billing": False}
+    for k in SHIP_KEYS[1:]:
+        out[k] = str(body.get(k) or "").strip()
+    return out
+
+
+def shipping_lines(quot: dict):
+    """Printable ship-to lines, or None when goods go to the billing address."""
+    if quot.get("shipping_same_as_billing") is not False or not str(quot.get("shipping_address") or "").strip():
+        return None
+    place = ", ".join(str(x) for x in (quot.get("shipping_city"), quot.get("shipping_state"),
+                                       quot.get("shipping_pincode")) if x)
+    return [x for x in (quot.get("shipping_name") or quot.get("school_name") or "",
+                        quot.get("shipping_address"), place,
+                        f"☎  {quot['shipping_phone']}" if quot.get("shipping_phone") else "") if x]
+
 UPLOADS_DIR = os.environ.get("UPLOADS_DIR", "/app/uploads")
 
 
@@ -576,6 +604,7 @@ async def create_quotation(request: Request):
         "city": body.get("city", ""),
         "state": body.get("state", ""),
         "pincode": body.get("pincode", ""),
+        **shipping_fields(body),
         "created_by": user["email"],
         "created_by_name": user.get("name", user["email"]),
         "created_at": datetime.now(timezone.utc).isoformat(),
@@ -646,7 +675,7 @@ async def edit_quotation(quotation_id: str, request: Request):
                 "customer_gst", "sales_person_id", "discount1_pct", "discount2_pct",
                 "freight_amount", "lines", "quotation_status", "currency", "currency_symbol", "exchange_rate",
                 "font_size_mode", "bank_details_override", "terms_override",
-                "valid_until", "city", "state", "pincode"):
+                "valid_until", "city", "state", "pincode", *SHIP_KEYS):
         if key in body:
             allowed[key] = body[key]
 
@@ -1998,11 +2027,22 @@ async def _generate_pdf_bytes(quot: dict, company: dict) -> bytes:
         bill_block.append(Paragraph(f'<b>{principal}</b>', S['BillBig']))
     for _ln in filter(None, [
         address,
+        ", ".join(str(x) for x in (quot.get("city"), quot.get("state"), quot.get("pincode")) if x),
         f"☎  {cust_ph}" if cust_ph else "",
         f"✉  {cust_em}" if cust_em else "",
         f"GSTIN: {cust_gst}" if cust_gst else "",
     ]):
         bill_block.append(Paragraph(_ln, S['BillSub']))
+
+    # ── Ship To (only its own block when goods go somewhere else) ──
+    ship = shipping_lines(quot)
+    bill_block.append(Spacer(1, 2.5*mm))
+    bill_block.append(Paragraph("SHIP TO", S['SectLbl']))
+    if ship is None:
+        bill_block.append(Paragraph("Same as billing address", S['BillSub']))
+    else:
+        for _i, _ln in enumerate(ship):
+            bill_block.append(Paragraph(f'<b>{_ln}</b>' if _i == 0 else _ln, S['BillMed'] if _i == 0 else S['BillSub']))
 
     info_t = Table([[details_block, bill_block]], colWidths=[82*mm, 100*mm])
     info_t.setStyle(TableStyle([

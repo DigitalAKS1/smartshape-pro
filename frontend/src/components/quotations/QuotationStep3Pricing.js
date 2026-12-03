@@ -1,6 +1,7 @@
 import React from 'react';
 import { offersApi } from '../../lib/api';
 import CurrencyPicker from './CurrencyPicker';
+import ShippingAddressFields from './ShippingAddressFields';
 import { Button } from '../ui/button';
 import { Input } from '../ui/input';
 import { Label } from '../ui/label';
@@ -120,7 +121,7 @@ export default function QuotationStep3Pricing({
             </select>
           </div>
           <div className="sm:col-span-2">
-            <Label className={`text-xs ${tMut} mb-1`}>Street Address</Label>
+            <Label className={`text-xs ${tMut} mb-1`}>Billing Address — Street</Label>
             <Input
               value={formData.address}
               onChange={e => setFormData(p => ({ ...p, address: e.target.value }))}
@@ -155,6 +156,9 @@ export default function QuotationStep3Pricing({
               placeholder="PIN Code"
               maxLength={6}
             />
+          </div>
+          <div className="sm:col-span-2">
+            <ShippingAddressFields value={formData} onChange={patch => setFormData(p => ({ ...p, ...patch }))} />
           </div>
           <div>
             <Label className={`text-xs ${tMut} mb-1`}>Phone</Label>

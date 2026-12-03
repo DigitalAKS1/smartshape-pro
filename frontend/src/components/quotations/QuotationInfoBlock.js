@@ -104,7 +104,7 @@ export default function QuotationInfoBlock({ quot, co, coContact, versions, fmtD
         {/* Customer Name */}
         <div style={{ padding: '6px 8px' }}>
           <div style={{ fontSize: '7px', fontWeight: 700, color: BRAND, textTransform: 'uppercase', letterSpacing: '0.8px', marginBottom: '4px' }}>
-            Customer Name
+            Bill To
           </div>
           {quot.school_name && (
             <div style={{ fontSize: '10.5px', fontWeight: 700, color: NAVY }}>{quot.school_name}</div>
@@ -128,6 +128,24 @@ export default function QuotationInfoBlock({ quot, co, coContact, versions, fmtD
           )}
           {quot.customer_gst && (
             <div style={{ fontSize: '8px', color: GRAY }}>GSTIN: {quot.customer_gst}</div>
+          )}
+          {/* Ship To — its own lines only when goods go somewhere other than the billing address */}
+          <div style={{ fontSize: '7px', fontWeight: 700, color: BRAND, textTransform: 'uppercase', letterSpacing: '0.8px', marginTop: '5px', marginBottom: '2px' }}>
+            Ship To
+          </div>
+          {quot.shipping_same_as_billing === false && quot.shipping_address ? (
+            <>
+              <div style={{ fontSize: '9px', fontWeight: 700, color: NAVY }}>{quot.shipping_name || quot.school_name}</div>
+              <div style={{ fontSize: '8px', color: GRAY }}>{quot.shipping_address}</div>
+              {(quot.shipping_city || quot.shipping_state || quot.shipping_pincode) && (
+                <div style={{ fontSize: '8px', color: GRAY }}>
+                  {[quot.shipping_city, quot.shipping_state, quot.shipping_pincode].filter(Boolean).join(', ')}
+                </div>
+              )}
+              {quot.shipping_phone && <div style={{ fontSize: '8px', color: GRAY }}>Ph: {quot.shipping_phone}</div>}
+            </>
+          ) : (
+            <div style={{ fontSize: '8px', color: GRAY }}>Same as billing address</div>
           )}
         </div>
       </div>

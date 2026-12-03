@@ -47,6 +47,9 @@ export default function useCreateQuotation() {
   const [formData, setFormData] = useState({
     package_id: '', principal_name: '', school_name: '', school_id: '', deal_type: '', address: '',
     city: '', state: '', pincode: '', lead_id: '',
+    // billing = address/city/state/pincode above; goods go there unless unticked
+    shipping_same_as_billing: true, shipping_name: '', shipping_address: '', shipping_city: '',
+    shipping_state: '', shipping_pincode: '', shipping_phone: '',
     customer_email: '', customer_phone: '', customer_gst: '',
     sales_person_id: '', discount1_pct: 0, discount2_pct: 0,
     freight_amount: 0, lines: [],

@@ -1,5 +1,6 @@
 import React from 'react';
 import CurrencyPicker from '../../components/quotations/CurrencyPicker';
+import ShippingAddressFields from '../../components/quotations/ShippingAddressFields';
 import AdminLayout from '../../components/layouts/AdminLayout';
 import { formatCurrency } from '../../lib/utils';
 import { Button } from '../../components/ui/button';
@@ -92,8 +93,14 @@ export default function EditQuotation() {
           <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
             <div><Label className="text-[var(--text-secondary)] text-xs">Principal</Label><Input value={quot.principal_name || ''} onChange={e => setQuot({...quot, principal_name: e.target.value})} className="bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-primary)]" /></div>
             <div><Label className="text-[var(--text-secondary)] text-xs">School</Label><Input value={quot.school_name || ''} onChange={e => setQuot({...quot, school_name: e.target.value})} className="bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-primary)]" /></div>
-            <div><Label className="text-[var(--text-secondary)] text-xs">Address</Label><Input value={quot.address || ''} onChange={e => setQuot({...quot, address: e.target.value})} className="bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-primary)]" /></div>
+            <div><Label className="text-[var(--text-secondary)] text-xs">Billing Address</Label><Input value={quot.address || ''} onChange={e => setQuot({...quot, address: e.target.value})} className="bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-primary)]" /></div>
           </div>
+          <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div><Label className="text-[var(--text-secondary)] text-xs">City</Label><Input value={quot.city || ''} onChange={e => setQuot({...quot, city: e.target.value})} className="bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-primary)]" /></div>
+            <div><Label className="text-[var(--text-secondary)] text-xs">State</Label><Input value={quot.state || ''} onChange={e => setQuot({...quot, state: e.target.value})} className="bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-primary)]" /></div>
+            <div><Label className="text-[var(--text-secondary)] text-xs">PIN Code</Label><Input value={quot.pincode || ''} maxLength={6} onChange={e => setQuot({...quot, pincode: e.target.value})} className="bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-primary)]" /></div>
+          </div>
+          <ShippingAddressFields value={quot} onChange={patch => setQuot({ ...quot, ...patch })} />
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div><Label className="text-[var(--text-secondary)] text-xs">Phone</Label><Input type="tel" value={quot.customer_phone || ''} onChange={e => setQuot({...quot, customer_phone: e.target.value})} className="bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-primary)]" /></div>
             <div><Label className="text-[var(--text-secondary)] text-xs">Email</Label><Input type="email" value={quot.customer_email || ''} onChange={e => setQuot({...quot, customer_email: e.target.value})} className="bg-[var(--bg-primary)] border-[var(--border-color)] text-[var(--text-primary)]" /></div>
