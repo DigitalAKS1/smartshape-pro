@@ -61,6 +61,19 @@ def _lines(data):
     return out
 
 
+def _consignee(data) -> dict:
+    """Ship-to (Tally's "consignee"): the quotation's shipping address when it
+    differs from billing, otherwise blank so the party's own address is used."""
+    q = data.get("quotation") or {}
+    if q.get("shipping_same_as_billing") is not False or not str(q.get("shipping_address") or "").strip():
+        return {"name": "", "address": "", "same_as_billing": True}
+    place = ", ".join(str(x) for x in (q.get("shipping_city"), q.get("shipping_state"), q.get("shipping_pincode")) if x)
+    return {"name": q.get("shipping_name") or "", "same_as_billing": False,
+            "address": ", ".join(x for x in (str(q.get("shipping_address")).strip(), place) if x),
+            "city": q.get("shipping_city", ""), "state": q.get("shipping_state", ""),
+            "pincode": q.get("shipping_pincode", ""), "phone": q.get("shipping_phone", "")}
+
+
 def build_json(data):
     o, q, s, c = data["order"], data["quotation"], data["school"], data["company"]
     return {
@@ -80,6 +93,7 @@ def build_json(data):
             "address": s.get("address"), "pincode": s.get("pincode"),
             "phone": s.get("phone"), "email": s.get("email"),
         },
+        "ship_to": _consignee(data),
         "items": _lines(data),
         "subtotal": q.get("subtotal", q.get("items_total", 0)),
         "discount1_pct": q.get("discount1_pct", 0),
@@ -99,7 +113,9 @@ def build_voucher_xml(data):
     date = _fmt_date(o.get("created_at"))
     vchno = _esc(o.get("order_number", ""))
     ref = _esc(o.get("quote_number", ""))
-    addr = _esc(s.get("address", ""))
+    cons = _consignee(data)
+    addr = _esc(cons["address"] or s.get("address", ""))
+    cons_name = _esc(cons["name"] or o.get("school_name", ""))
     party_gstin = _esc(s.get("gst_number") or s.get("gstin", ""))
     taxable = sum(l["amount"] for l in lines)
 
@@ -134,6 +150,7 @@ def build_voucher_xml(data):
         f"        <PARTYNAME>{party}</PARTYNAME>\n"
         f"        <BASICBASEPARTYNAME>{party}</BASICBASEPARTYNAME>\n"
         f"        <PARTYGSTIN>{party_gstin}</PARTYGSTIN>\n"
+        f"        <BASICBUYERNAME>{cons_name}</BASICBUYERNAME>\n"
         f"        <BASICBUYERADDRESS.LIST><BASICBUYERADDRESS>{addr}</BASICBUYERADDRESS></BASICBUYERADDRESS.LIST>\n"
         "        <ALLLEDGERENTRIES.LIST>\n"
         f"          <LEDGERNAME>{party}</LEDGERNAME>\n"

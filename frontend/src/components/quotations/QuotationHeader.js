@@ -36,7 +36,15 @@ export default function QuotationHeader({ quot, id, creatingVersion, onNewVersio
           className="border-[var(--border-color)] text-[var(--text-secondary)]" data-testid="download-pdf-btn">
           <Download className="mr-2 h-3 w-3" /> PDF
         </Button>
-        <Button onClick={() => window.print()} size="sm" className="bg-[#e94560] hover:bg-[#f05c75] text-white" data-testid="print-btn">
+        <Button onClick={() => {
+          // "Save as PDF" in the print dialog takes its file name from the page title.
+          const was = document.title;
+          const clean = (v) => String(v || '').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim();
+          document.title = [clean(quot?.school_name), clean(quot?.quote_number)].filter(Boolean).join('_') || was;
+          const back = () => { document.title = was; window.removeEventListener('afterprint', back); };
+          window.addEventListener('afterprint', back);
+          window.print();
+        }} size="sm" className="bg-[#e94560] hover:bg-[#f05c75] text-white" data-testid="print-btn">
           <Printer className="mr-2 h-3 w-3" /> Print
         </Button>
       </div>

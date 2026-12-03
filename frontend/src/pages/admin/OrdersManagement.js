@@ -210,6 +210,11 @@ export default function OrdersManagement() {
                           </span>
                         </div>
                         <h3 className={`text-base font-medium ${textPri} truncate`}>{order.school_name}</h3>
+                        {order.ship_to && (
+                          <p className={`text-xs ${textMuted} whitespace-pre-line`} title="Delivery address from the quotation">
+                            <span className="font-semibold">Ship to:</span> {order.ship_to.split('\n').join(', ')}
+                          </p>
+                        )}
                         <div className={`flex flex-wrap items-center gap-3 mt-1 text-xs ${textMuted}`}>
                           <span>Quote: {order.quote_number}</span>
                           <span>Package: {order.package_name}</span>

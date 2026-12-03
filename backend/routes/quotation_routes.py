@@ -268,6 +268,10 @@ async def _auto_register_from_quotation(quot: dict, created_by_email: str):
     # links by FK (not a fragile school_name string match).
     if school_id and quotation_id:
         await db.quotations.update_one({"quotation_id": quotation_id}, {"$set": {"school_id": school_id}})
+    # Remember where this school's goods go, so the next quote starts with it.
+    if school_id and quot.get("shipping_same_as_billing") is False and (quot.get("shipping_address") or "").strip():
+        await db.schools.update_one({"school_id": school_id}, {"$set": {
+            k: quot.get(k, "") for k in SHIP_KEYS[1:]}})
 
     # ── School Portal: persist per-quote login methods + send activation/welcome invite ──
     if school_id and email:

@@ -25,3 +25,16 @@ def test_different_shipping_is_kept_and_printed():
         "Branch 2", "Plot 9, MIDC", "Pune, Maharashtra, 411019", "\u260e  9000000000"]
     # no ship-to name → the school's name heads the block
     assert shipping_lines({**out, "shipping_name": "", "school_name": "DPS"})[0] == "DPS"
+
+
+def test_order_and_tally_use_the_ship_to():
+    import tally_export as te
+    from routes.order_routes import _ship_to
+    bill = {"school_name": "DPS", "address": "Sector 30", "city": "Noida", "state": "Uttar Pradesh", "pincode": "201301"}
+    assert _ship_to(bill) == "DPS\nSector 30\nNoida, Uttar Pradesh, 201301"
+    ship = {**bill, "shipping_same_as_billing": False, "shipping_name": "DPS Junior", "shipping_address": "Plot 9",
+            "shipping_city": "Pune", "shipping_state": "Maharashtra", "shipping_pincode": "411019"}
+    assert _ship_to(ship) == "DPS Junior\nPlot 9\nPune, Maharashtra, 411019"
+    assert te._consignee({"quotation": bill})["same_as_billing"] is True
+    c = te._consignee({"quotation": ship})
+    assert c["name"] == "DPS Junior" and c["address"] == "Plot 9, Pune, Maharashtra, 411019"

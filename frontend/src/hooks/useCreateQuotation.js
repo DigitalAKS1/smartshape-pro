@@ -120,6 +120,12 @@ export default function useCreateQuotation() {
           school_id: sch.school_id || prev.school_id,
           city: sch.city || prev.city, state: sch.state || prev.state, pincode: sch.pincode || prev.pincode,
           address: sch.address || prev.address,
+          // a ship-to remembered from this school's last quote
+          ...(sch.shipping_address && !prev.shipping_address ? {
+            shipping_same_as_billing: false, shipping_name: sch.shipping_name || '', shipping_address: sch.shipping_address,
+            shipping_city: sch.shipping_city || '', shipping_state: sch.shipping_state || '',
+            shipping_pincode: sch.shipping_pincode || '', shipping_phone: sch.shipping_phone || '',
+          } : {}),
           customer_phone: sch.phone || prev.customer_phone,
           principal_name: sch.primary_contact_name || prev.principal_name,
           lead_id: lid || prev.lead_id,

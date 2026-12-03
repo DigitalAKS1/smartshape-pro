@@ -372,6 +372,16 @@ async def export_orders_bulk(payload: BulkExportInput, request: Request):
                     headers={"Content-Disposition": 'attachment; filename="sales_orders_tally.xml"'})
 
 
+def _ship_to(quot: dict) -> str:
+    """One printable delivery address for the store / dispatch team."""
+    from routes.quotation_routes import shipping_lines
+    lines = shipping_lines(quot)
+    if lines is None:
+        place = ", ".join(str(x) for x in (quot.get("city"), quot.get("state"), quot.get("pincode")) if x)
+        lines = [x for x in (quot.get("school_name"), quot.get("address"), place) if x]
+    return "\n".join(str(x) for x in lines)
+
+
 async def create_order_for_quotation(quotation_id: str, *, created_by: str,
                                      lead_id: Optional[str] = None,
                                      payment_threshold_pct: float = 50.0,
@@ -417,6 +427,8 @@ async def create_order_for_quotation(quotation_id: str, *, created_by: str,
         "quote_number": quot.get("quote_number", ""),
         "school_id": quot.get("school_id", ""),
         "school_name": quot.get("school_name", ""),
+        # Where the goods go: the quote's ship-to, else its billing address.
+        "ship_to": _ship_to(quot),
         "lead_id": eff_lead_id,
         "sales_person_email": quot.get("sales_person_email", ""),
         "package_name": quot.get("package_name", ""),
