@@ -258,8 +258,16 @@ export const quotations = {
   getVersions: (id) => API.get(`/quotations/${id}/versions`),
   downloadPdf: (id) => {
     fetch(`${process.env.REACT_APP_BACKEND_URL}/api/quotations/${id}/pdf?t=${Date.now()}`, { credentials: 'include', cache: 'no-store' })
-      .then(r => r.blob())
-      .then(blob => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = `Quotation_${id}.pdf`; document.body.appendChild(a); a.click(); document.body.removeChild(a); });
+      .then(async r => {
+        // The server names the file "<School Name>_<Quote No>.pdf"
+        const cd = r.headers.get('Content-Disposition') || '';
+        const star = /filename\*=UTF-8''([^;]+)/i.exec(cd);
+        const plain = /filename="?([^";]+)"?/i.exec(cd);
+        let name = `Quotation_${id}.pdf`;
+        try { name = star ? decodeURIComponent(star[1]) : (plain ? plain[1] : name); } catch { /* keep fallback */ }
+        return { blob: await r.blob(), name };
+      })
+      .then(({ blob, name }) => { const a = document.createElement('a'); a.href = URL.createObjectURL(blob); a.download = name; document.body.appendChild(a); a.click(); document.body.removeChild(a); });
   },
   backfillLeads: () => API.post('/quotations/backfill-leads'),
   uploadPo: (id, file, { po_number = '', po_date = '' } = {}) => {

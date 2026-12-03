@@ -16,6 +16,7 @@ from media_utils import gate_die_for_customer
 from services.purchase_history import owned_by_die
 from notify import notify_user
 
+from urllib.parse import quote as _url_quote
 router = APIRouter()
 
 # The quotation's own address/city/state/pincode is the BILLING address. Goods go
@@ -139,17 +140,45 @@ async def touch_last_activity(entity_type: str, entity_id: str):
     await db[coll].update_one({key: entity_id}, {"$set": {"last_activity_date": now_iso}})
 
 
-async def generate_quote_number() -> str:
-    year = datetime.now(timezone.utc).year
-    existing = await db.quotations.find(
-        {"quote_number": {"$regex": f"^Q-{year}-"}}
-    ).sort("quote_number", -1).limit(1).to_list(1)
-    if existing:
-        last_num = int(existing[0]["quote_number"].split("-")[-1])
-        next_num = last_num + 1
-    else:
-        next_num = 1
-    return f"Q-{year}-{next_num:03d}"
+_IST = timezone(timedelta(hours=5, minutes=30))
+
+
+def financial_year(now: datetime = None) -> tuple:
+    """(start_year, label) of the Indian financial year (1 Apr – 31 Mar, IST):
+    31 Mar 2027 → (2026, "2026-27"); 1 Apr 2027 → (2027, "2027-28")."""
+    d = (now or datetime.now(timezone.utc)).astimezone(_IST)
+    start = d.year if d.month >= 4 else d.year - 1
+    return start, f"{start}-{str(start + 1)[-2:]}"
+
+
+async def generate_quote_number(now: datetime = None) -> str:
+    """Q-<financial year>-<running number>, e.g. Q-2026-27-359.
+
+    The series belongs to the FINANCIAL year: it keeps counting through
+    January–March and restarts at 001 by itself on 1 April (it used to restart on
+    1 January). Numbers already issued in the old calendar-year style
+    (Q-2026-358) count towards the same series, so the switch does not reset or
+    repeat anything. The highest number is found numerically — a text sort put
+    Q-…-999 above Q-…-1000."""
+    start, label = financial_year(now)
+    last = 0
+    async for q in db.quotations.find({"quote_number": {"$regex": f"^Q-{start}-"}},
+                                      {"_id": 0, "quote_number": 1}):
+        tail = str(q.get("quote_number") or "").rsplit("-", 1)[-1]
+        if tail.isdigit():
+            last = max(last, int(tail))
+    return f"Q-{label}-{last + 1:03d}"
+
+
+def quotation_filename(quot: dict, quotation_id: str = "") -> str:
+    """'<School Name>_<Quote No>.pdf' — what staff look for in a Downloads folder.
+    Characters Windows / WhatsApp reject in a file name are dropped."""
+    def clean(v):
+        v = re.sub(r'[\\/:*?"<>|\r\n\t]+', " ", str(v or ""))
+        return re.sub(r"\s+", " ", v).strip(" .")
+    school = clean(quot.get("school_name"))[:70].strip()
+    number = clean(quot.get("quote_number") or quotation_id) or "Quotation"
+    return f"{school}_{number}.pdf" if school else f"Quotation_{number}.pdf"
 
 
 # ==================== AUTO-REGISTER HELPER ====================
@@ -1081,7 +1110,7 @@ async def _send_catalogue_email(quotation_id: str, cc_emails=None, extra_to=None
     # ── Generate quotation PDF to attach ───────────────────────────────────────
     company = await db.settings.find_one({"type": "company"}, {"_id": 0}) or {}
     pdf_bytes = None
-    pdf_filename = f"Quotation_{quot.get('quote_number', quotation_id)}.pdf"
+    pdf_filename = quotation_filename(quot, quotation_id)
     try:
         pdf_bytes = await _generate_pdf_bytes(quot, company)
     except Exception as _pdf_err:
@@ -1595,7 +1624,7 @@ async def send_quotation_email(quotation_id: str, request: Request):
         logging.error(f"PDF generation error for {quotation_id}: {pdf_err}")
         raise HTTPException(status_code=500, detail=f"PDF generation failed: {str(pdf_err)}")
 
-    filename = f"Quotation_{quot.get('quote_number', quotation_id)}.pdf"
+    filename = quotation_filename(quot, quotation_id)
 
     try:
         msg = MIMEMultipart("mixed")
@@ -2312,11 +2341,13 @@ async def download_quotation_pdf(quotation_id: str, request: Request):
     company = await db.settings.find_one({"type": "company"}, {"_id": 0}) or {}
     import io as _io
     pdf_bytes = await _generate_pdf_bytes(quot, company)
-    filename = f"Quotation_{quot.get('quote_number', quotation_id)}.pdf"
+    filename = quotation_filename(quot, quotation_id)
     return StreamingResponse(
         _io.BytesIO(pdf_bytes), media_type="application/pdf",
         headers={
-            "Content-Disposition": f"attachment; filename={filename}",
+            # ASCII fallback + RFC 5987 form, so spaces / Hindi names survive
+            "Content-Disposition": "attachment; filename=\"{}\"; filename*=UTF-8''{}".format(
+                filename.encode("ascii", "ignore").decode().replace('"', ""), _url_quote(filename)),
             # Always regenerate — the PDF is built live from the latest data, so
             # never let the browser serve a stale cached copy (no manual refresh).
             "Cache-Control": "no-store, no-cache, must-revalidate, max-age=0",
