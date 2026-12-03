@@ -1,7 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowLeft, Check, FileSpreadsheet, FolderOpen, HelpCircle, Plus, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, UserPlus, FileSpreadsheet, FolderOpen, HelpCircle, Plus, Save, Trash2, X } from 'lucide-react';
 import { dataEntry, lookups, tags as tagsApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import AdminLayout from '../components/layouts/AdminLayout';
@@ -84,10 +84,10 @@ export default function DataEntrySheet() {
   };
 
   // Bring existing schools into the sheet to correct them like Excel.
-  const loadExisting = async (inc = onlyInc) => {
+  const loadExisting = async (inc = onlyInc, only = '') => {
     setLoading(true);
     try {
-      const res = await dataEntry.existing(findQ.trim(), inc);
+      const res = await dataEntry.existing(only || findQ.trim(), inc);
       const got = res.data?.rows || [];
       if (!got.length) { toast.info(findQ.trim() ? `No school found for “${findQ.trim()}”` : 'No schools found'); return; }
       let added = 0;
@@ -113,10 +113,11 @@ export default function DataEntrySheet() {
   const focus = (r, c) => { const el = refs.current[`${r}:${c}`]; if (el) { el.focus(); el.select?.(); } };
   const setCell = (r, key, v) => setRows(rs => {
     const sid = rs[r]?.school_id;
-    const shared = sid && SCHOOL_CELLS.includes(key);     // keep the school's other rows in step
+    const grp = rs[r]?._grp;
+    const shared = (sid || grp) && SCHOOL_CELLS.includes(key);   // keep the school's other rows in step
     return rs.map((row, i) => {
       if (i === r) return { ...row, [key]: v, _err: undefined, _dirty: !!row.school_id };
-      return shared && row.school_id === sid ? { ...row, [key]: v } : row;
+      return shared && ((sid && row.school_id === sid) || (grp && row._grp === grp)) ? { ...row, [key]: v } : row;
     });
   });
 
@@ -196,7 +197,11 @@ export default function DataEntrySheet() {
   }, []);
   // A task link (/data-entry?incomplete=1) opens straight onto the incomplete schools.
   const autoLoaded = useRef(false);
-  useEffect(() => { if (params.get('incomplete') === '1' && !autoLoaded.current) { autoLoaded.current = true; loadExisting(true); } }); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (autoLoaded.current) return;
+    if (params.get('school_id')) { autoLoaded.current = true; loadExisting(false, params.get('school_id')); }   // "Edit in table" from a school
+    else if (params.get('incomplete') === '1') { autoLoaded.current = true; loadExisting(true); }
+  }); // eslint-disable-line react-hooks/exhaustive-deps
   const openTags = (e, r) => { const b = e.target.getBoundingClientRect(); setTagMenu({ r, left: Math.min(b.left, window.innerWidth - 270), top: b.bottom + 2 }); };
   const menuValue = tagMenu ? (tagMenu.r === 'bulk' ? bulk.tags : rows[tagMenu.r]?.tags) || '' : '';
   const pickTag = (name) => {
@@ -220,6 +225,24 @@ export default function DataEntrySheet() {
     } : row)));
     toast.success(`Applied to ${targets.length} row(s) — press Save`);
     setSel(new Set());
+  };
+  // Same school, another person: a new row under this one that carries the
+  // school's cells (and its ID once saved) — only the contact cells are blank.
+  const sameSchool = (a, b) => !!a && !!b && ((a.school_id && a.school_id === b.school_id) || (a._grp && a._grp === b._grp));
+  const addContactRow = (r) => {
+    setRows(rs => {
+      const src = rs[r];
+      const grp = src._grp || `g${Date.now()}${r}`;
+      const twin = { ...Object.fromEntries(SCHOOL_CELLS.map(k => [k, src[k] || ''])), school_id: src.school_id, _grp: grp,
+                     _status0: src._status0, _tags0: '', _status: 'New contact — type the name, then Save' };
+      let at = r;
+      while (at + 1 < rs.length && sameSchool(rs[at + 1], { ...src, _grp: grp })) at += 1;      // after the school's last row
+      const out = rs.map((row, i) => (i === r ? { ...row, _grp: grp } : row));
+      out.splice(at + 1, 0, twin);
+      return out;
+    });
+    const nameCol = EDIT.indexOf('name');
+    setTimeout(() => { let at = r + 1; focus(at, nameCol); }, 30);
   };
   const removeRow = (r) => setRows(rs => (rs.length > 1 ? rs.filter((_, i) => i !== r) : [blank()]));
   const errCount = rows.filter(r => r._err).length;
@@ -254,7 +277,7 @@ export default function DataEntrySheet() {
       </div>
       {help && (
       <div className="grid sm:grid-cols-3 gap-2 text-sm">
-        {[['1', 'Type or paste', 'One row = one school. Copy rows from Excel and paste in any cell.'],
+        {[['1', 'Type or paste', 'One row = one person of a school. More people in the same school? Press “+ Contact” on that row.'],
           ['2', 'Press Save', 'Only School Name is compulsory. Contact, Lead Status and Tags are optional.'],
           ['3', 'IDs come automatically', 'Green School ID & Contact ID appear. To correct a saved row, just type in it and Save again.']].map(([n, t, d]) => (
           <div key={n} className="flex gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] p-2.5">
@@ -350,8 +373,9 @@ export default function DataEntrySheet() {
           <tbody>
             {rows.map((row, r) => {
               const saved = !!row.school_id && !row._dirty;
+              const twinRow = r > 0 && sameSchool(row, rows[r - 1]);       // 2nd, 3rd… contact of the school above
               return (
-                <tr key={r} className={row._err ? 'bg-red-500/10' : saved ? 'bg-emerald-500/5' : ''}>
+                <tr key={r} className={`${row._err ? 'bg-red-500/10' : saved ? 'bg-emerald-500/5' : ''} ${!twinRow && r > 0 && hasData(row) ? 'border-t-2 border-t-[var(--text-muted)]' : ''}`}>
                   <td className="sticky left-0 z-[5] bg-[var(--bg-card)] border border-[var(--border-color)] text-center text-xs text-[var(--text-muted)] px-1 whitespace-nowrap">
                     <label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={sel.has(r)} onChange={() => toggleSel(r)} />{r + 1}</label>
                   </td>
@@ -359,7 +383,9 @@ export default function DataEntrySheet() {
                     if (col.auto) {
                       return (
                         <td key={col.key} className="px-2 border border-[var(--border-color)] font-mono text-xs whitespace-nowrap bg-emerald-500/5">
-                          {row[col.key]
+                          {twinRow && col.key === 'school_id'
+                            ? <span className="text-[var(--text-muted)] font-sans">↳ same school</span>
+                            : row[col.key]
                             ? <Link to={`/school-profile/${row.school_id}`} target="_blank" className="text-emerald-600 underline">{row[col.key]}</Link>
                             : <span className="text-[var(--text-muted)] opacity-50 font-sans">auto</span>}
                         </td>
@@ -371,7 +397,7 @@ export default function DataEntrySheet() {
                     const need = col.key === 'school_name' && !v && hasData(row);
                     return (
                       <td key={col.key} title={bad !== true ? bad : need ? 'School Name is required' : undefined}
-                        className={`p-0 border border-[var(--border-color)] ${bad !== true ? 'bg-amber-400/25' : need ? 'bg-red-500/20' : ''}`}>
+                        className={`p-0 border border-[var(--border-color)] ${bad !== true ? 'bg-amber-400/25' : need ? 'bg-red-500/20' : twinRow && SCHOOL_CELLS.includes(col.key) ? 'bg-blue-500/5 opacity-60' : ''}`}>
                         {col.type === 'select' ? (
                           <select ref={el => { refs.current[`${r}:${c}`] = el; }} value={normStatus(row.status)}
                             onChange={e => setCell(r, 'status', e.target.value)} onKeyDown={e => onKey(e, r, c)}
@@ -396,6 +422,13 @@ export default function DataEntrySheet() {
                   })}
                   <td className={`px-2 border border-[var(--border-color)] text-xs whitespace-nowrap ${row._err ? 'text-red-500' : 'text-emerald-600'}`}>
                     {row._err ? `⚠ ${row._err}` : saved ? <span className={/^(Missing|Recheck)/.test(String(row._status || '')) ? 'text-amber-600' : ''}>{/^(Missing|Recheck)/.test(String(row._status || '')) ? '⚠' : '✓'} {row._status || 'Saved'}</span> : row._dirty ? <span className="text-amber-600">Edited — press Save</span> : hasData(row) ? <span className="text-[var(--text-muted)]">Not saved yet</span> : ''}
+                    {hasData(row) && (
+                      <button type="button" onClick={() => addContactRow(r)} data-testid={`add-contact-${r}`}
+                        title="Add another contact person for this same school"
+                        className="ml-2 inline-flex items-center gap-1 align-middle rounded border border-purple-400/60 px-1.5 py-0.5 text-purple-600 hover:bg-purple-500/10">
+                        <UserPlus className="h-3 w-3" /> Contact
+                      </button>
+                    )}
                     {!row.school_id && hasData(row) && (
                       <button type="button" onClick={() => removeRow(r)} title="Remove this row" className="ml-2 align-middle text-[var(--text-muted)] hover:text-red-500"><X className="h-3.5 w-3.5 inline" /></button>
                     )}
