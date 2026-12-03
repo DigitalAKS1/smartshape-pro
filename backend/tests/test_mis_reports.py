@@ -189,7 +189,11 @@ def test_clean_validates():
     out = ms.clean({"recipients": [" boss@x.in ", "boss@x.in"], "reports": ["sales_report", "nope"],
                     "daily": {"enabled": True, "time": "08:30"}, "weekly": {"weekday": 9}, "monthly": {"day": 31}})
     assert out["recipients"] == ["boss@x.in"] and out["reports"] == ["sales_report"]
-    assert out["daily"] == {"enabled": True, "time": "08:30"} and out["weekly"]["weekday"] == 6 and out["monthly"]["day"] == 28
+    assert (out["daily"]["enabled"], out["daily"]["time"]) == (True, "08:30") and out["weekly"]["weekday"] == 6 and out["monthly"]["day"] == 28
+    assert "missing_entry" not in out["daily"]["reports"] and "missing_entry" in out["weekly"]["reports"]   # defaults per kind
+    own = ms.clean({"daily": {"reports": ["stock_report", "business_summary", "nope", "stock_report"]}})
+    assert own["daily"]["reports"] == ["stock_report"] and ms.reports_for(own, "daily") == ["stock_report"]
+    assert ms.reports_for({"reports": ["sales_report"], "weekly": {}}, "weekly") == ["sales_report"]        # old settings still work
     with pytest.raises(ValueError):
         ms.clean({"recipients": ["not-an-email"]})
     with pytest.raises(ValueError):
@@ -208,7 +212,7 @@ def test_summary_compares_with_previous_period_and_send_builds_attachments(db):
 
     assert _run(ms.send(db, "daily", by="t", sender=fake))["ok"] is False            # no recipients / e-mail yet
     _run(db.settings.insert_one({"type": "email", "sender_email": "s@x.in", "gmail_app_password": "p"}))
-    _run(db.settings.insert_one({"type": "mis_schedule", "recipients": ["boss@x.in"], "reports": ["sales_report"]}))
+    _run(db.settings.insert_one({"type": "mis_schedule", "recipients": ["boss@x.in"], "daily": {"reports": ["sales_report"]}}))
     res = _run(ms.send(db, "daily", by="schedule", sender=fake))
     assert res["ok"] is True and sent["to"] == ["boss@x.in"] and sent["subject"].startswith("Daily MIS Report")
     names = [f[0] for f in sent["files"]]

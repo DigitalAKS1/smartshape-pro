@@ -24,10 +24,14 @@ IST = timezone(timedelta(hours=5, minutes=30))
 KINDS = ("daily", "weekly", "monthly")
 DEFAULT = {
     "recipients": [],
-    "reports": ["business_summary", "agent_performance", "sales_report", "missing_entry"],
-    "daily": {"enabled": False, "time": "09:00"},
-    "weekly": {"enabled": False, "weekday": 0, "time": "09:15"},
-    "monthly": {"enabled": False, "day": 1, "time": "09:30"},
+    "reports": ["business_summary", "agent_performance", "sales_report", "missing_entry"],   # legacy: one list for all
+    # A daily mail should be short; the long lists belong in the weekly / monthly review.
+    "daily": {"enabled": False, "time": "09:00", "reports": ["agent_performance", "sales_report", "call_report"]},
+    "weekly": {"enabled": False, "weekday": 0, "time": "09:15",
+               "reports": ["agent_performance", "sales_report", "lead_pipeline", "missing_entry", "collection_report"]},
+    "monthly": {"enabled": False, "day": 1, "time": "09:30",
+                "reports": ["agent_performance", "sales_report", "quotation_report", "collection_report",
+                            "missing_entry", "purchase_report", "stock_report"]},
     "last_sent": {},
 }
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -72,6 +76,13 @@ async def load(db) -> dict:
     return out
 
 
+def reports_for(cfg: dict, kind: str) -> list:
+    """The reports attached to one kind of mail (its own list; never the summary twice)."""
+    own = (cfg.get(kind) or {}).get("reports")
+    keys = own if isinstance(own, list) else (cfg.get("reports") or [])
+    return [k for k in dict.fromkeys(keys) if k in mr.REPORTS and k != "business_summary"]
+
+
 def clean(body: dict) -> dict:
     """Validated settings from a request body (raises ValueError with a readable reason)."""
     rec = [str(x).strip() for x in (body.get("recipients") or []) if str(x).strip()]
@@ -85,7 +96,10 @@ def clean(body: dict) -> dict:
         t = str(c.get("time") or DEFAULT[k]["time"])
         if not re.fullmatch(r"([01]\d|2[0-3]):[0-5]\d", t):
             raise ValueError(f"{k} time must be HH:MM")
-        out[k] = {"enabled": bool(c.get("enabled")), "time": t}
+        picked = c.get("reports")
+        picked = picked if isinstance(picked, list) else DEFAULT[k]["reports"]
+        out[k] = {"enabled": bool(c.get("enabled")), "time": t,
+                  "reports": [x for x in dict.fromkeys(picked) if x in mr.REPORTS and x != "business_summary"][:8]}
     out["weekly"]["weekday"] = max(0, min(6, int((body.get("weekly") or {}).get("weekday", 0))))
     out["monthly"]["day"] = max(1, min(28, int((body.get("monthly") or {}).get("day", 1))))
     return out
@@ -118,7 +132,7 @@ async def build(db, kind: str, cfg: dict, today: date = None) -> dict:
     company = (await db.settings.find_one({"type": "company"}, {"_id": 0, "company_name": 1}) or {}).get("company_name", "")
     summary = await mr.run(db, "business_summary", f)
     files = []
-    for key in dict.fromkeys(["business_summary"] + list(cfg.get("reports") or [])):
+    for key in ["business_summary"] + reports_for(cfg, kind):
         rep = summary if key == "business_summary" else await mr.run(db, key, f)
         stem = re.sub(r"[^A-Za-z0-9]+", "_", rep["title"]).strip("_") + f"_{d1}_to_{d2}"
         files.append((stem + ".pdf", "pdf", mx.to_pdf(rep, company)))

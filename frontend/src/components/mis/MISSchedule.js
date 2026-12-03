@@ -39,7 +39,11 @@ export default function MISSchedule() {
     finally { setBusy(''); }
   };
   const setK = (kind, patch) => setS(v => ({ ...v, [kind]: { ...v[kind], ...patch } }));
-  const toggleReport = (key) => setS(v => ({ ...v, reports: v.reports.includes(key) ? v.reports.filter(k => k !== key) : [...v.reports, key] }));
+  const toggleReport = (kind, key) => setS(v => {
+    const cur = v[kind].reports || [];
+    return { ...v, [kind]: { ...v[kind], reports: cur.includes(key) ? cur.filter(k => k !== key) : [...cur, key] } };
+  });
+  const extra = (data?.reports || []).filter(r => r.key !== 'business_summary');
   const inp = 'h-9 px-2 rounded-lg text-sm bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)]';
   const card = 'rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] p-4';
 
@@ -78,6 +82,18 @@ export default function MISSchedule() {
               <span>at</span>
               <input type="time" className={inp} value={s[kind].time} onChange={e => setK(kind, { time: e.target.value })} />
             </div>
+            <p className="text-[11px] font-semibold text-[var(--text-secondary)] mt-3 mb-1">Attach these reports (PDF + Excel):</p>
+            <div className="flex flex-wrap gap-1.5" data-testid={`mis-reports-${kind}`}>
+              {extra.map(r => {
+                const on = (s[kind].reports || []).includes(r.key);
+                return (
+                  <button key={r.key} type="button" onClick={() => toggleReport(kind, r.key)}
+                    className={`px-2 py-1 rounded-md border text-[11px] ${on ? 'border-[#e94560] text-[#e94560] bg-[#e94560]/5 font-medium' : 'border-[var(--border-color)] text-[var(--text-muted)]'}`}>
+                    {on ? '✓ ' : ''}{r.title}
+                  </button>
+                );
+              })}
+            </div>
             <p className="text-[11px] text-[var(--text-muted)] mt-2">A report sent now would cover: <b>{data.next_period?.[kind]}</b></p>
             <button type="button" onClick={() => sendNow(kind)} disabled={!!busy}
               className="mt-2 inline-flex items-center gap-1.5 h-8 px-3 rounded-lg border border-[var(--border-color)] text-sm text-[var(--text-secondary)] hover:border-[#e94560] disabled:opacity-50">
@@ -87,17 +103,7 @@ export default function MISSchedule() {
         ))}
       </div>
 
-      <div className={card}>
-        <b className="text-[var(--text-primary)]">Reports attached to each e-mail</b>
-        <p className="text-xs text-[var(--text-muted)] mb-2">The Business Summary is always included (in the e-mail itself and as a PDF). Each ticked report is attached as PDF and Excel.</p>
-        <div className="flex flex-wrap gap-2">
-          {(data.reports || []).filter(r => r.key !== 'business_summary').map(r => (
-            <label key={r.key} className={`inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg border text-sm cursor-pointer ${s.reports.includes(r.key) ? 'border-[#e94560] text-[#e94560] bg-[#e94560]/5' : 'border-[var(--border-color)] text-[var(--text-secondary)]'}`}>
-              <input type="checkbox" className="accent-[#e94560]" checked={s.reports.includes(r.key)} onChange={() => toggleReport(r.key)} /> {r.title}
-            </label>
-          ))}
-        </div>
-      </div>
+      <p className="text-xs text-[var(--text-muted)]">The Business Summary is always included — in the e-mail itself and as a PDF.</p>
 
       <button type="button" onClick={() => save(false)} disabled={!!busy} data-testid="mis-schedule-save"
         className="inline-flex items-center gap-1.5 h-10 px-5 rounded-lg bg-[#e94560] text-white font-semibold disabled:opacity-50">
