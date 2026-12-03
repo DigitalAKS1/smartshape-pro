@@ -2153,8 +2153,29 @@ async def data_quality_task_loop():
         await asyncio.sleep(300)
 
 
+async def mis_schedule_loop():
+    """Daily / weekly / monthly MIS e-mail (services/mis_schedule.py). The 'sent'
+    marker is claimed BEFORE sending, so a slow send can never fire twice."""
+    log.info("[scheduler] MIS report schedule loop started")
+    import services.mis_schedule as ms
+    while True:
+        try:
+            cfg = await ms.load(db)
+            now_ist = datetime.now(IST)
+            for kind in ms.KINDS:
+                if ms.is_due(kind, cfg, now_ist):
+                    marker = ms.period(kind, now_ist.date())[3]
+                    await db.settings.update_one({"type": "mis_schedule"}, {"$set": {f"last_sent.{kind}": marker}}, upsert=True)
+                    res = await ms.send(db, kind, by="schedule", today=now_ist.date())
+                    log.info(f"[mis-schedule] {kind}: {'sent' if res.get('ok') else res.get('error')}")
+        except Exception as exc:
+            log.error(f"[mis-schedule loop] {exc}")
+        await asyncio.sleep(120)
+
+
 async def start_scheduler():
     """Start all background automation loops. Call once from FastAPI startup."""
+    asyncio.create_task(mis_schedule_loop())
     asyncio.create_task(data_quality_task_loop())
     asyncio.create_task(email_sender_loop())
     asyncio.create_task(wa_sender_loop())

@@ -713,6 +713,10 @@ export const pastPurchases = {
 // MIS Reports — catalogue, run, and download (Excel / PDF) with the server's file name
 export const misReports = {
   catalogue: () => API.get('/mis/reports'),
+  dashboard: (params) => API.get('/mis/dashboard', { params }),
+  getSchedule: () => API.get('/mis/schedule'),
+  saveSchedule: (data) => API.put('/mis/schedule', data),
+  sendNow: (kind) => API.post('/mis/schedule/send-now', { kind }),
   run: (key, params) => API.get(`/mis/reports/${key}`, { params }),
   download: (key, params) => API.get(`/mis/reports/${key}`, { params: { ...params, t: Date.now() }, responseType: 'blob' }).then(res => {
     const cd = res.headers['content-disposition'] || '';

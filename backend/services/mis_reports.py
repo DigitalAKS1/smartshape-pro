@@ -544,8 +544,104 @@ async def task_report(db, f):
     }
 
 
+# ───────────────────────────── 0. Business summary ─────────────────────────────
+def previous_period(f: dict) -> dict:
+    """The period of the same length that ends the day before this one starts."""
+    d1, d2 = date.fromisoformat(f["date_from"]), date.fromisoformat(f["date_to"])
+    span = (d2 - d1).days + 1
+    return {**f, "date_from": (d1 - timedelta(days=span)).isoformat(), "date_to": (d1 - timedelta(days=1)).isoformat()}
+
+
+async def _kpis(db, f: dict) -> dict:
+    k = collections.Counter()
+    async for l in db.leads.find({"is_deleted": {"$ne": True}, "created_at": _window(f)}, {"_id": 0, "assigned_to": 1, "created_at": 1}):
+        if _inside(l.get("created_at"), f) and _agent_ok(l.get("assigned_to"), f):
+            k["leads"] += 1
+    async for n in db.call_notes.find({"created_at": _window(f)}, {"_id": 0, "created_by": 1, "created_at": 1, "outcome": 1, "type": 1}):
+        if _inside(n.get("created_at"), f) and (n.get("type") or "call") == "call" and _agent_ok(n.get("created_by"), f):
+            k["calls"] += 1
+            if str(n.get("outcome") or "").lower() in ("connected", "answered", "interested", "spoke"):
+                k["connected"] += 1
+    async for v in db.visit_plans.find({}, {"_id": 0, "assigned_to": 1, "visit_date": 1, "status": 1}):
+        if _inside(v.get("visit_date"), f) and v.get("status") in ("completed", "visited", "in_progress") and _agent_ok(v.get("assigned_to"), f):
+            k["visits"] += 1
+    async for q in db.quotations.find({"created_at": _window(f)}, {"_id": 0, "sales_person_email": 1, "created_by": 1, "created_at": 1, "grand_total": 1}):
+        if _inside(q.get("created_at"), f) and _agent_ok(q.get("sales_person_email") or q.get("created_by"), f):
+            k["quotes"] += 1
+            k["quote_value"] += _num(q.get("grand_total"))
+    order_owner = {}
+    async for o in db.orders.find({}, {"_id": 0, "order_id": 1, "sales_person_email": 1, "created_by": 1, "created_at": 1, "grand_total": 1, "order_status": 1, "dispatch_date": 1}):
+        e = o.get("sales_person_email") or o.get("created_by") or ""
+        order_owner[o.get("order_id")] = e
+        if o.get("order_status") == "cancelled" or not _agent_ok(e, f):
+            continue
+        if _inside(o.get("created_at"), f):
+            k["orders"] += 1
+            k["order_value"] += _num(o.get("grand_total"))
+        if _inside(o.get("dispatch_date"), f):
+            k["dispatched"] += 1
+    async for p in db.payments.find({}, {"_id": 0, "order_id": 1, "amount": 1, "payment_date": 1, "created_at": 1}):
+        if _inside(p.get("payment_date") or p.get("created_at"), f) and _agent_ok(order_owner.get(p.get("order_id"), ""), f):
+            k["received"] += _num(p.get("amount"))
+    if not f.get("agent"):
+        async for s in db.schools.find({"is_deleted": {"$ne": True}, "created_at": _window(f)}, {"_id": 0, "created_at": 1}):
+            if _inside(s.get("created_at"), f):
+                k["schools"] += 1
+        async for c in db.contacts.find({"is_deleted": {"$ne": True}, "created_at": _window(f)}, {"_id": 0, "created_at": 1}):
+            if _inside(c.get("created_at"), f):
+                k["contacts"] += 1
+    return k
+
+
+SUMMARY_METRICS = (("leads", "New leads", "num"), ("calls", "Calls logged", "num"), ("connected", "Calls connected", "num"),
+                   ("visits", "Visits done", "num"), ("quotes", "Quotations made", "num"), ("quote_value", "Quoted value", "money"),
+                   ("orders", "Orders won", "num"), ("order_value", "Order value", "money"), ("received", "Money received", "money"),
+                   ("dispatched", "Orders dispatched", "num"), ("schools", "Schools added", "num"), ("contacts", "Contacts added", "num"))
+
+
+async def business_summary(db, f):
+    """One page for the owner: every headline number for the period, next to the
+    period before it, with the change."""
+    prev = previous_period(f)
+    now, was = await _kpis(db, f), await _kpis(db, prev)
+    rows = []
+    for key, label, type_ in SUMMARY_METRICS:
+        if f.get("agent") and key in ("schools", "contacts"):
+            continue
+        a, b = round(now[key]), round(was[key])
+        rows.append({"metric": label, "current": a, "previous": b, "change": a - b,
+                     "change_pct": round(100.0 * (a - b) / b, 1) if b else (100.0 if a else 0.0),
+                     "trend": "▲ up" if a > b else "▼ down" if a < b else "— same", "_type": type_})
+    today = datetime.now(IST).date().isoformat()
+    overdue = pending = 0
+    async for l in db.leads.find({"is_deleted": {"$ne": True}, "stage": {"$in": list(OPEN_STAGES)}}, {"_id": 0, "assigned_to": 1, "next_followup_date": 1}):
+        fu = str(l.get("next_followup_date") or "")[:10]
+        if fu and fu < today and _agent_ok(l.get("assigned_to"), f):
+            overdue += 1
+    async for o in db.orders.find({"order_status": {"$ne": "cancelled"}}, {"_id": 0, "dispatch_date": 1, "sales_person_email": 1, "created_by": 1}):
+        if not _day(o.get("dispatch_date")) and _agent_ok(o.get("sales_person_email") or o.get("created_by"), f):
+            pending += 1
+    counts = [r for r in rows if r["_type"] == "num"]
+    for r in rows:
+        r.pop("_type")
+    return {
+        "columns": [_col("metric", "Metric"), _col("current", "This Period", "num"), _col("previous", "Previous Period", "num"),
+                    _col("change", "Change", "num"), _col("change_pct", "Change %", "pct"), _col("trend", "Trend")],
+        "rows": rows,
+        "summary": [{"label": "Order value", "value": round(now["order_value"]), "type": "money"},
+                    {"label": "Quoted value", "value": round(now["quote_value"]), "type": "money"},
+                    {"label": "Money received", "value": round(now["received"]), "type": "money"},
+                    {"label": "Overdue follow-ups (today)", "value": overdue, "type": "num"},
+                    {"label": "Orders awaiting dispatch (today)", "value": pending, "type": "num"}],
+        "chart": {"type": "bar", "x": "metric", "data": [{"metric": r["metric"], "current": r["current"], "previous": r["previous"]} for r in counts],
+                  "series": [{"key": "current", "label": "This period"}, {"key": "previous", "label": "Previous period"}]},
+        "note": f"Previous period = {prev['date_from']} to {prev['date_to']} (same number of days, just before).",
+    }
+
+
 # key → (title, category, description, module that may open it, uses dates?, uses agent?, fn)
 REPORTS = {
+    "business_summary": ("Business Summary", "Daily / Weekly / Monthly", "Every headline number for the period next to the period before it — the daily, weekly or monthly review on one page.", "analytics", True, True, business_summary),
     "agent_performance": ("Agent Performance", "Sales Team", "Leads, calls, visits, quotations, orders and conversion per sales person.", "analytics", True, True, agent_performance),
     "call_report": ("Call Report", "Sales Team", "Every call logged, by agent, with outcome — and calls per day.", "leads", True, True, call_report),
     "lead_pipeline": ("Lead Pipeline", "Sales Team", "Leads by stage for each agent, win rate and leads going cold.", "leads", False, True, lead_pipeline),

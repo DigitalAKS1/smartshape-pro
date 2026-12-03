@@ -157,3 +157,78 @@ def test_admin_downloads_named_files(db, monkeypatch):
     assert p.body[:5] == b"%PDF-" and "Stock_Report_" in p.headers["content-disposition"]
     with pytest.raises(HTTPException):
         _run(mis.run_report("nope", _Req()))
+
+
+# ───────────── daily / weekly / monthly schedule ─────────────
+from datetime import date as _date
+
+import services.mis_schedule as ms
+
+
+def test_periods_for_each_kind():
+    assert ms.period("daily", _date(2026, 12, 3))[:2] == ("2026-12-02", "2026-12-02")
+    assert ms.period("weekly", _date(2026, 12, 3))[:2] == ("2026-11-23", "2026-11-29")      # last Mon–Sun
+    assert ms.period("weekly", _date(2026, 12, 7))[:2] == ("2026-11-30", "2026-12-06")
+    assert ms.period("monthly", _date(2026, 12, 1))[:2] == ("2026-11-01", "2026-11-30")
+    assert ms.period("monthly", _date(2027, 1, 1))[:2] == ("2026-12-01", "2026-12-31")
+
+
+def test_due_only_when_on_at_the_time_and_not_already_sent():
+    cfg = {**ms.DEFAULT, "recipients": ["a@x.in"], "daily": {"enabled": True, "time": "09:00"},
+           "weekly": {"enabled": True, "weekday": 0, "time": "09:15"}, "monthly": {"enabled": True, "day": 1, "time": "09:30"}}
+    at = lambda y, m, d, hh, mm: datetime(y, m, d, hh, mm, tzinfo=IST)
+    assert not ms.is_due("daily", cfg, at(2026, 12, 3, 8, 59)) and ms.is_due("daily", cfg, at(2026, 12, 3, 9, 5))
+    assert not ms.is_due("daily", {**cfg, "last_sent": {"daily": "2026-12-03"}}, at(2026, 12, 3, 12, 0))
+    assert not ms.is_due("daily", {**cfg, "recipients": []}, at(2026, 12, 3, 12, 0))          # nobody to send to
+    assert ms.is_due("weekly", cfg, at(2026, 12, 7, 10, 0)) and not ms.is_due("weekly", cfg, at(2026, 12, 8, 10, 0))
+    assert ms.is_due("monthly", cfg, at(2026, 12, 1, 9, 30)) and not ms.is_due("monthly", cfg, at(2026, 12, 2, 9, 30))
+    assert not ms.is_due("daily", {**cfg, "daily": {"enabled": False, "time": "09:00"}}, at(2026, 12, 3, 12, 0))
+
+
+def test_clean_validates():
+    out = ms.clean({"recipients": [" boss@x.in ", "boss@x.in"], "reports": ["sales_report", "nope"],
+                    "daily": {"enabled": True, "time": "08:30"}, "weekly": {"weekday": 9}, "monthly": {"day": 31}})
+    assert out["recipients"] == ["boss@x.in"] and out["reports"] == ["sales_report"]
+    assert out["daily"] == {"enabled": True, "time": "08:30"} and out["weekly"]["weekday"] == 6 and out["monthly"]["day"] == 28
+    with pytest.raises(ValueError):
+        ms.clean({"recipients": ["not-an-email"]})
+    with pytest.raises(ValueError):
+        ms.clean({"daily": {"time": "9am"}})
+
+
+def test_summary_compares_with_previous_period_and_send_builds_attachments(db):
+    r = _run(mr.run(db, "business_summary", F))
+    row = {x["metric"]: x for x in r["rows"]}
+    assert row["Orders won"]["current"] == 1 and row["Order value"]["current"] == 1000 and row["Calls logged"]["current"] == 2
+    assert row["Calls logged"]["previous"] == 0 and row["Calls logged"]["trend"].startswith("▲")
+    sent = {}
+
+    def fake(sender, pw, name, to, subject, html, files):
+        sent.update(to=to, subject=subject, html=html, files=files)
+
+    assert _run(ms.send(db, "daily", by="t", sender=fake))["ok"] is False            # no recipients / e-mail yet
+    _run(db.settings.insert_one({"type": "email", "sender_email": "s@x.in", "gmail_app_password": "p"}))
+    _run(db.settings.insert_one({"type": "mis_schedule", "recipients": ["boss@x.in"], "reports": ["sales_report"]}))
+    res = _run(ms.send(db, "daily", by="schedule", sender=fake))
+    assert res["ok"] is True and sent["to"] == ["boss@x.in"] and sent["subject"].startswith("Daily MIS Report")
+    names = [f[0] for f in sent["files"]]
+    assert any(n.startswith("Business_Summary") and n.endswith(".pdf") for n in names)
+    assert any(n.startswith("Sales_Report") and n.endswith(".xlsx") for n in names) and "Metric" in sent["html"]
+    assert _run(ms.load(db))["last_sent"]["daily"] == TODAY                            # will not send twice
+    assert _run(db.mis_report_runs.count_documents({})) == 2
+
+
+def test_dashboard_has_kpis_alerts_and_a_card_per_allowed_report(db, monkeypatch):
+    _as(ADMIN, monkeypatch)
+    d = _run(mis.dashboard(_Req(), date_from=TODAY, date_to=TODAY))
+    assert {c["key"] for c in d["cards"]} == set(mis.DASH_ORDER)
+    assert next(k for k in d["kpis"] if k["metric"] == "Order value")["current"] == 1000
+    al = {a["label"]: a for a in d["alerts"]}
+    assert al["Money still to collect"]["value"] == 600 and al["Orders awaiting dispatch"]["value"] == 1
+    assert al["Items out of stock"]["report"] == "stock_report" and d["previous"]["date_to"] < TODAY
+    _as(REP, monkeypatch)                                   # a rep: own numbers, only reports of her modules
+    r = _run(mis.dashboard(_Req(), date_from=TODAY, date_to=TODAY, agent="amy@x.in"))
+    assert r["filters"]["agent"] == "rep@x.in" and "purchase_report" not in {c["key"] for c in r["cards"]}
+    _as(STORE, monkeypatch)
+    with pytest.raises(HTTPException):
+        _run(mis.dashboard(_Req()))
