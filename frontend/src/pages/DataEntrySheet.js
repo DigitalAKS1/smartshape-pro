@@ -42,6 +42,26 @@ const toggleTag = (v, name, all) => {
   return [...list, name].join(', ');
 };
 const EDIT = COLS.filter(c => !c.auto).map(c => c.key);
+// Heading text in a pasted Excel block → sheet column. Unknown headings are ignored.
+const HEAD_ALIASES = {
+  school_name: ['schoolname', 'school', 'nameofschool', 'institution', 'institutename'],
+  school_category: ['category', 'schoolcategory', 'segment'],
+  address: ['address', 'schooladdress', 'streetaddress'], city: ['city', 'town', 'cityarea'], state: ['state'],
+  pincode: ['pincode', 'pin', 'postalcode', 'zip'],
+  school_phone: ['schoolmobile', 'schoolphone', 'schoolsphonenumber', 'schoolnumber'],
+  landline: ['landline', 'landlinestd', 'landlinenumber', 'officephone', 'telephone'],
+  school_email: ['schoolemail', 'schoolmail', 'schoolsmail'],
+  name: ['contactname', 'contactperson', 'personname', 'name', 'principalname'],
+  designation: ['designation', 'role', 'groupdesignation', 'post'],
+  phone: ['mobile', 'mobileno', 'mobilenumber', 'contactnumber', 'phone', 'phonenumber', 'contactmobile'],
+  email: ['email', 'emailid', 'mail', 'contactemail'],
+  status: ['leadstatus', 'status', 'stage'], tags: ['tags', 'tagsmany', 'tag', 'labels'],
+};
+const headerKey = (h) => {
+  const n = String(h || '').toLowerCase().replace(/[^a-z]/g, '');
+  if (!n) return '';
+  return Object.keys(HEAD_ALIASES).find(k => HEAD_ALIASES[k].includes(n)) || '';
+};
 const DRAFT = 'dataEntryDraft.v1';
 const blank = () => ({});
 const hasData = (r) => EDIT.some(k => String(r[k] || '').trim());
@@ -141,7 +161,13 @@ export default function DataEntrySheet() {
     const text = e.clipboardData.getData('text');
     if (!/[\t\n]/.test(text)) return;
     e.preventDefault();
-    const grid = text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map(l => l.split('\t'));
+    let grid = text.replace(/\r/g, '').replace(/\n$/, '').split('\n').map(l => l.split('\t'));
+    // If the copied block starts with a heading row (School Name, City, Mobile…),
+    // put each column where its NAME says — the order in Excel then does not matter.
+    const heads = grid[0].map(headerKey);
+    const byName = heads.filter(Boolean).length >= 2 && heads.includes('school_name');
+    if (byName) grid = grid.slice(1);
+    if (!grid.length) { toast.info('Only a heading row was pasted — copy the data rows too'); return; }
     setRows(rs => {
       const out = [...rs];
       while (out.length < r + grid.length) out.push(blank());
@@ -149,12 +175,12 @@ export default function DataEntrySheet() {
         const row = out[r + i];
         if (row.school_id) return;                       // never overwrite saved rows
         const next = { ...row, _err: undefined };
-        cells.forEach((v, j) => { const k = EDIT[c + j]; if (k) next[k] = k === 'status' ? normStatus(v) : v.trim(); });
+        cells.forEach((v, j) => { const k = byName ? heads[j] : EDIT[c + j]; if (k) next[k] = k === 'status' ? normStatus(v) : v.trim(); });
         out[r + i] = next;
       });
       return out;
     });
-    toast.success(`Pasted ${grid.length} row(s)`);
+    toast.success(byName ? `Pasted ${grid.length} row(s) — columns matched by their headings` : `Pasted ${grid.length} row(s)`);
   };
 
   const pending = rows.map((r, i) => ({ r, i })).filter(({ r }) => (!r.school_id || r._dirty) && hasData(r));
@@ -334,7 +360,7 @@ export default function DataEntrySheet() {
       </div>
       {help && (
       <div className="grid sm:grid-cols-3 gap-2 text-sm">
-        {[['1', 'Type or paste', 'One row = one person of a school. More people in the same school? Press “+ Contact” on that row.'],
+        {[['1', 'Type or paste', 'One row = one person of a school. Paste from Excel with its heading row and columns match by name. More people in one school? Press “+ Contact”.'],
           ['2', 'Press Save', 'Only School Name is compulsory. Contact, Lead Status and Tags are optional.'],
           ['3', 'IDs come automatically', 'Green School ID & Contact ID appear. To correct a saved row, just type in it and Save again.']].map(([n, t, d]) => (
           <div key={n} className="flex gap-2 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] p-2.5">
