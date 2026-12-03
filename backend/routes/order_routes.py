@@ -430,7 +430,8 @@ async def create_order_for_quotation(quotation_id: str, *, created_by: str,
         # Where the goods go: the quote's ship-to, else its billing address.
         "ship_to": _ship_to(quot),
         "lead_id": eff_lead_id,
-        "sales_person_email": quot.get("sales_person_email", ""),
+        # never blank: reports credit the order to this person
+        "sales_person_email": quot.get("sales_person_email") or quot.get("created_by", ""),
         "package_name": quot.get("package_name", ""),
         "total_items": len(sel_items),
         "grand_total": quot.get("grand_total", 0),
