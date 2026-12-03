@@ -7,7 +7,7 @@ import csv
 import io
 import asyncio
 
-from database import db
+from database import db, reader
 from auth_utils import get_current_user, hash_password
 from pymongo.errors import BulkWriteError
 from import_engine import SCHOOL_TAG_SUFFIX
@@ -717,6 +717,7 @@ async def get_field_sales_summary(request: Request):
 @router.get("/today/actions")
 async def today_actions(request: Request):
     user = await get_current_user(request)
+    rdb = reader(db)        # read-only screen: served by a secondary
     from datetime import date as _date
     today = _date.today().isoformat()
 
@@ -736,7 +737,7 @@ async def today_actions(request: Request):
                    "contact_name": 1, "contact_phone": 1, "stage": 1, "priority": 1,
                    "lead_type": 1, "assigned_name": 1, "last_activity_date": 1,
                    "next_followup_date": 1, "catalogue_status": 1, "quotation_status": 1}
-    leads_all = await db.leads.find(
+    leads_all = await rdb.leads.find(
         {**lead_query, "next_followup_date": due_now}, lead_fields).to_list(10000)
 
     def _card_from_lead(lead, kind, due_date):
@@ -776,7 +777,7 @@ async def today_actions(request: Request):
         elif fu < today:
             overdue_calls.append(_card_from_lead(l, "overdue_call", fu))
 
-    visits = await db.visit_plans.find(
+    visits = await rdb.visit_plans.find(
         {**visit_query, "visit_date": due_now, "status": {"$nin": ["completed", "cancelled"]}},
         {"_id": 0, "plan_id": 1, "lead_id": 1, "school_id": 1, "school_name": 1, "phone": 1,
          "priority": 1, "assigned_name": 1, "visit_time": 1, "purpose": 1, "status": 1,
@@ -784,7 +785,7 @@ async def today_actions(request: Request):
     leads_by_id = {l["lead_id"]: l for l in leads_all}
     missing = list({v.get("lead_id") for v in visits if v.get("lead_id")} - set(leads_by_id))
     if missing:
-        async for l in db.leads.find({**lead_query, "lead_id": {"$in": missing}}, lead_fields):
+        async for l in rdb.leads.find({**lead_query, "lead_id": {"$in": missing}}, lead_fields):
             leads_by_id[l["lead_id"]] = l
     visits_today = []
     overdue_visits = []
@@ -829,7 +830,7 @@ async def today_actions(request: Request):
     touches_overdue = []
     act_fields = {"_id": 0, "activity_id": 1, "school_id": 1, "school_name": 1, "title": 1,
                   "activity_type": 1, "notes": 1, "priority": 1, "source": 1, "due_date": 1}
-    for a in await db.crm_activities.find(act_query, act_fields).to_list(10000):
+    for a in await rdb.crm_activities.find(act_query, act_fields).to_list(10000):
         due = a.get("due_date")
         if not due:
             continue

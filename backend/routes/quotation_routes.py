@@ -8,7 +8,7 @@ import re
 import requests
 import logging
 
-from database import db
+from database import db, reader
 from auth_utils import get_current_user
 from rbac import get_team, require_teams, require_module, sees_all
 from routes.drip_routes import _auto_enroll_quotation_sent
@@ -419,7 +419,7 @@ async def get_quotations(request: Request, sales_person_id: Optional[str] = None
         query["sales_person_email"] = user["email"]
     # admin, accounts, store: see all quotations
 
-    quotations = await db.quotations.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
+    quotations = await reader(db).quotations.find(query, {"_id": 0}).sort("created_at", -1).to_list(1000)
     return quotations
 
 

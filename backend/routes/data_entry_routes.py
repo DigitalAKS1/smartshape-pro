@@ -14,7 +14,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, HTTPException, Request
 
 from auth_utils import get_current_user
-from database import db
+from database import db, reader
 from rbac import require_admin, require_module, sees_all
 import services.data_quality as dq
 import import_engine as ie
@@ -165,6 +165,7 @@ async def existing_rows(request: Request, q: str = "", limit: int = 100, incompl
     ID. A scoped user only ever gets the schools they own."""
     user = await get_current_user(request)
     require_module(user, "leads", "read_write")
+    rdb = reader(db)
     limit = max(1, min(int(limit or 100), 300))
     query = {"is_deleted": {"$ne": True}, "school_id": {"$exists": True, "$ne": None}}
     ands = []
@@ -175,20 +176,20 @@ async def existing_rows(request: Request, q: str = "", limit: int = 100, incompl
         rx = {"$regex": re.escape(q), "$options": "i"}
         ands.append({"$or": [{"school_name": rx}, {"city": rx}, {"school_id": q}]})
     if incomplete:
-        ands.append(await dq.incomplete_query(db))
+        ands.append(await dq.incomplete_query(rdb))
     if ands:
         query["$and"] = ands
-    schools = await db.schools.find(query, {"_id": 0}).sort("school_name", 1).to_list(limit)
+    schools = await rdb.schools.find(query, {"_id": 0}).sort("school_name", 1).to_list(limit)
     sids = [s["school_id"] for s in schools]
-    contacts = await db.contacts.find(
+    contacts = await rdb.contacts.find(
         {"school_id": {"$in": sids}, "is_deleted": {"$ne": True}}, {"_id": 0}).to_list(limit * 5)
-    leads = await db.leads.find(
+    leads = await rdb.leads.find(
         {"school_id": {"$in": sids}, "is_deleted": {"$ne": True}},
         {"_id": 0, "school_id": 1, "stage": 1}).to_list(limit * 5)
     stage = {}
     for l in leads:
         stage.setdefault(l["school_id"], l.get("stage") or "")
-    tag_name = {t["tag_id"]: t.get("name", "") async for t in db.tags.find({}, {"_id": 0, "tag_id": 1, "name": 1})}
+    tag_name = {t["tag_id"]: t.get("name", "") async for t in rdb.tags.find({}, {"_id": 0, "tag_id": 1, "name": 1})}
     by_school = {}
     for c in contacts:
         by_school.setdefault(c["school_id"], []).append(c)
@@ -227,7 +228,7 @@ async def incomplete_summary(request: Request):
     user = await get_current_user(request)
     require_module(user, "leads", "read")
     extra = {} if sees_all(user, "leads") else crm._owner_clause(user.get("email", ""))
-    rows = await dq.incomplete_schools(db, extra)
+    rows = await dq.incomplete_schools(reader(db), extra)
     by_owner = {}
     for r in rows:
         k = r["assigned_to"] or "Unassigned"

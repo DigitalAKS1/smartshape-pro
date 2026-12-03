@@ -13,7 +13,7 @@ import html as _html
 import asyncio
 import requests as http_requests
 
-from database import db
+from database import db, reader
 from auth_utils import get_current_user
 from rbac import (get_team, require_admin, require_superadmin, require_module, has_module,
                   has_team, sees_all, can_read_crm)
@@ -5000,7 +5000,8 @@ async def get_schools(request: Request):
     else:  # own-scoped — owned + created + schools holding their leads OR quotations
         query = {"$or": await _schools_visibility_or(user["email"])}
     query["is_deleted"] = {"$ne": True}
-    schools = await db.schools.find(query, {"_id": 0}).sort("school_name", 1).to_list(10000)
+    # password_hash (school-portal login) must never leave the server.
+    schools = await reader(db).schools.find(query, {"_id": 0, "password_hash": 0}).sort("school_name", 1).to_list(10000)
     return schools
 
 
@@ -5871,7 +5872,7 @@ async def get_contacts(request: Request):
     else:  # own-scoped — own + assigned + everything under owned schools
         query = {"$or": await _contacts_visibility_or(user["email"])}
     query["is_deleted"] = {"$ne": True}
-    contacts = await db.contacts.find(query, {"_id": 0}).sort("created_at", -1).to_list(10000)
+    contacts = await reader(db).contacts.find(query, {"_id": 0}).sort("created_at", -1).to_list(10000)
     return contacts
 
 
@@ -6994,11 +6995,11 @@ async def get_leads(request: Request,
     sort_spec = [(field, -1 if sort.startswith("-") else 1)]
 
     if not paginated:
-        leads = await db.leads.find(query, {"_id": 0}).sort(sort_spec).to_list(10000)
+        leads = await reader(db).leads.find(query, {"_id": 0}).sort(sort_spec).to_list(10000)
         return await _enrich_leads(leads)
 
-    total = await db.leads.count_documents(query)
-    leads = await db.leads.find(query, {"_id": 0}).sort(sort_spec) \
+    total = await reader(db).leads.count_documents(query)
+    leads = await reader(db).leads.find(query, {"_id": 0}).sort(sort_spec) \
         .skip((page - 1) * limit).limit(limit).to_list(length=limit)
     await _enrich_leads(leads)
     facets = await _calculate_facets(query)

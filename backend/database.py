@@ -21,6 +21,7 @@ mongo_url = os.environ.get('MONGO_URL') or os.environ.get('MONGODB_URL')
 db_name = os.environ.get('DB_NAME', 'smartshape_prod')
 client = None
 db = None
+read_db = None
 db_init_error = None
 try:
     if not mongo_url:
@@ -28,6 +29,13 @@ try:
     # serverSelectionTimeoutMS keeps real outages from hanging requests for ~30s.
     client = AsyncIOMotorClient(mongo_url, serverSelectionTimeoutMS=5000)
     db = client[db_name]
+    # Same connection pool, but reads go to a replica-set SECONDARY. Measured on
+    # prod 2026-12-03: the primary returned documents at ~12 ms EACH (schools list
+    # 17 s, contacts 12 s) while a secondary served the same query in 0.1 s, and
+    # was only ~5 ms behind a write. Use it for big read-only LIST endpoints via
+    # reader(db); every write and every read-then-write stays on `db`.
+    from pymongo import ReadPreference
+    read_db = client.get_database(db_name, read_preference=ReadPreference.SECONDARY_PREFERRED)
 except Exception as e:
     db_init_error = str(e)
     logging.error(
@@ -35,6 +43,13 @@ except Exception as e:
         "Check the MONGO_URL/DB_NAME environment variables on this host "
         "(a placeholder host such as 'cluster.mongodb.net' will fail DNS). Error: %s",
         str(e)[:300])
+
+
+def reader(handle):
+    """The secondary-reading twin of the real `db` for heavy read-only lists.
+    A route passes its module-level `db`; when that has been swapped (tests use
+    mongomock) or no twin exists, the same handle comes straight back."""
+    return read_db if (handle is db and read_db is not None) else handle
 
 
 async def _i(coro):
