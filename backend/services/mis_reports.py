@@ -677,7 +677,7 @@ def facets_of(report: dict) -> tuple:
         if c["type"] != "text" or c["key"] in _NO_FACET or not rows:
             continue
         cnt = collections.Counter(str(r.get(c["key"]) or "(blank)") for r in rows)
-        if 1 < len(cnt) <= FACET_MAX and len(cnt) < max(len(rows), 3):
+        if 1 < len(cnt) <= FACET_MAX and (len(cnt) <= 12 or len(cnt) < len(rows)):   # short lists always; long ones only if they repeat
             choice.append({"key": c["key"], "label": c["label"],
                            "options": [{"value": v, "count": n} for v, n in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))]})
     return choice, number
