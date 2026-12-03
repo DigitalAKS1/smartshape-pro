@@ -30,16 +30,32 @@ export default function SchoolFormDialog({
   const dlgCls = isDark ? 'bg-[var(--bg-card)] border-[var(--border-color)] text-[var(--text-primary)]' : 'bg-white border-[var(--border-color)] text-[var(--text-primary)]';
 
   const f = editSchoolForm;
-  const isPhone = (v) => /^[0-9+\-\s]{7,15}$/.test(v);
+  // Numbers as people really type them: 98765 43210, 09876543210, +91 98765 43210
+  // (10 to 13 digits; foreign numbers up to 15). A landline carries its STD code.
+  const digitCount = (v) => String(v || '').replace(/\D/g, '').length;
+  const isPhone = (v) => /^[0-9+\-\s()]+$/.test(v) && digitCount(v) >= 10 && digitCount(v) <= 15;
+  const isLandline = (v) => /^[0-9+\-\s()]+$/.test(v) && digitCount(v) >= 8 && digitCount(v) <= 13;
+  // People of the school. The first one is the main contact and is mirrored into
+  // primary_contact_name / designation, so older screens keep working.
+  const people = (f.contacts && f.contacts.length) ? f.contacts : [{ name: f.primary_contact_name || '', designation: f.designation || '', phone: '', email: '' }];
+  const setPeople = (list) => setEditSchoolForm({
+    ...editSchoolForm, contacts: list,
+    primary_contact_name: (list[0] && list[0].name) || '', designation: (list[0] && list[0].designation) || '',
+  });
+  const setPerson = (i, key, value) => setPeople(people.map((p, j) => (j === i ? { ...p, [key]: value } : p)));
   // Save with lightweight validation — blocks only on clearly malformed input
   const handleValidatedSave = () => {
     if (!f.school_name || !f.school_name.trim()) { toast.error('School name is required'); return; }
     if (f.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(f.email)) { toast.error('Email looks invalid'); return; }
-    if (f.phone && !isPhone(f.phone)) { toast.error('Phone looks invalid'); return; }
-    if (f.alternate_contact && !isPhone(f.alternate_contact)) { toast.error('Alternate phone looks invalid'); return; }
+    if (f.phone && !isPhone(f.phone)) { toast.error('Mobile should have 10 digits (a leading 0 or +91 is fine)'); return; }
+    if (f.landline && !isLandline(f.landline)) { toast.error('Landline should be the number with its STD code, e.g. 011-23456789'); return; }
+    if (f.alternate_contact && !isPhone(f.alternate_contact) && !isLandline(f.alternate_contact)) { toast.error('Alternate phone looks invalid'); return; }
+    const badPerson = (f.contacts || []).find(p => (p.phone && !isPhone(p.phone)) || (p.email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(p.email)));
+    if (badPerson) { toast.error(`Check the mobile / e-mail of ${badPerson.name || 'a contact'}`); return; }
+    if ((f.contacts || []).some(p => !p.name && (p.phone || p.email))) { toast.error('Give a name to every contact that has a mobile or e-mail'); return; }
     if (f.pincode && !/^[1-9][0-9]{5}$/.test(String(f.pincode))) { toast.error('Pincode must be 6 digits'); return; }
     if (f.website && !/^https?:\/\/.+/.test(f.website)) { toast.error('Website must start with http:// or https://'); return; }
-    if (!f.phone && !f.email) { toast.error('Add at least a phone or an email — a school with neither is unreachable'); return; }
+    if (!f.phone && !f.email && !f.landline && !(f.contacts || []).some(p => p.phone || p.email)) { toast.error('Add at least one phone or e-mail — a school with none is unreachable'); return; }
     handleSaveSchool();
   };
 
@@ -89,10 +105,15 @@ export default function SchoolFormDialog({
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div>
-              <Label className={`${textSec} text-xs`}>Phone</Label>
-              <Input value={editSchoolForm.phone || ''} onChange={e => setEditSchoolForm({...editSchoolForm, phone: e.target.value})} placeholder="10-digit number" className={inputCls} />
+              <Label className={`${textSec} text-xs`}>Mobile</Label>
+              <Input type="tel" value={editSchoolForm.phone || ''} onChange={e => setEditSchoolForm({...editSchoolForm, phone: e.target.value})} placeholder="9876543210 or +91 98765 43210" className={inputCls} data-testid="school-phone-input" />
+            </div>
+            <div>
+              <Label className={`${textSec} text-xs`}>Landline (with STD code)</Label>
+              <Input type="tel" value={editSchoolForm.landline || ''} onChange={e => setEditSchoolForm({...editSchoolForm, landline: e.target.value})} placeholder="011-23456789" className={inputCls} data-testid="school-landline-input" />
             </div>
           </div>
+          <p className={`text-[11px] ${textMuted} -mt-2`}>Type the number as you have it — a leading 0 or +91 (11 to 13 digits) is accepted.</p>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div><Label className={`${textSec} text-xs`}>Alternate Phone</Label><Input value={editSchoolForm.alternate_contact || ''} onChange={e => setEditSchoolForm({...editSchoolForm, alternate_contact: e.target.value})} className={inputCls} data-testid="school-alt-phone-input" /></div>
@@ -115,15 +136,48 @@ export default function SchoolFormDialog({
             <Input value={editSchoolForm.website || ''} onChange={e => setEditSchoolForm({...editSchoolForm, website: e.target.value})} placeholder="https://…" className={inputCls} data-testid="school-website-input" />
           </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-            <div><Label className={`${textSec} text-xs`}>Contact Name</Label><Input value={editSchoolForm.primary_contact_name || ''} onChange={e => setEditSchoolForm({...editSchoolForm, primary_contact_name: e.target.value})} className={inputCls} /></div>
-            <div>
-              <Label className={`${textSec} text-xs`}>Role / Designation</Label>
-              <select value={editSchoolForm.designation || ''} onChange={e => setEditSchoolForm({...editSchoolForm, designation: e.target.value})} className={`w-full h-10 px-3 rounded-md text-sm ${inputCls}`} data-testid="school-role-select">
-                <option value="">Select</option>
-                {(designationsList.length ? designationsList.filter(d => d.is_active !== false) : []).map(d => <option key={d.designation_id} value={d.name}>{d.name}</option>)}
-              </select>
+          {/* People of the school — each one is saved as a real Contact of this school */}
+          <div className="rounded-lg border border-[var(--border-color)] p-3 space-y-2" data-testid="school-contacts">
+            <div className="flex items-center justify-between">
+              <span className={`text-sm font-semibold ${textPri}`}>Contact persons</span>
+              <button type="button" onClick={() => setPeople([...people, { name: '', designation: '', phone: '', email: '' }])}
+                className="text-xs font-medium text-[#e94560] hover:underline" data-testid="school-add-contact">+ Add another contact</button>
             </div>
+            {people.map((p, i) => (
+              <div key={i} className="grid grid-cols-2 gap-2 items-end">
+                <div>
+                  <Label className={`${textSec} text-xs`}>{i === 0 ? 'Main contact name' : `Contact ${i + 1} name`}</Label>
+                  <Input value={p.name || ''} onChange={e => setPerson(i, 'name', e.target.value)} className={inputCls} data-testid={`school-contact-name-${i}`} />
+                </div>
+                <div>
+                  <Label className={`${textSec} text-xs`}>Role / Designation</Label>
+                  <select value={p.designation || ''} onChange={e => setPerson(i, 'designation', e.target.value)} className={`w-full h-10 px-3 rounded-md text-sm ${inputCls}`} data-testid={i === 0 ? 'school-role-select' : undefined}>
+                    <option value="">Select</option>
+                    {p.designation && !(designationsList || []).some(d => d.name === p.designation) && <option value={p.designation}>{p.designation}</option>}
+                    {(designationsList.length ? designationsList.filter(d => d.is_active !== false) : []).map(d => <option key={d.designation_id} value={d.name}>{d.name}</option>)}
+                  </select>
+                </div>
+                <div>
+                  <Label className={`${textSec} text-xs`}>Mobile</Label>
+                  <Input type="tel" value={p.phone || ''} onChange={e => setPerson(i, 'phone', e.target.value)} placeholder="9876543210" className={inputCls} />
+                </div>
+                <div className="flex gap-2 items-end">
+                  <div className="flex-1 min-w-0">
+                    <Label className={`${textSec} text-xs`}>E-mail</Label>
+                    <Input type="email" value={p.email || ''} onChange={e => setPerson(i, 'email', e.target.value)} className={inputCls} />
+                  </div>
+                  {people.length > 1 && (
+                    <button type="button" onClick={() => setPeople(people.filter((_, j) => j !== i))} title="Remove this contact"
+                      className={`h-10 px-2 rounded-md border border-[var(--border-color)] ${textMuted} hover:text-red-500`}>✕</button>
+                  )}
+                </div>
+              </div>
+            ))}
+            <p className={`text-[11px] ${textMuted}`}>
+              {editSchool
+                ? 'Names you add here are saved to this school\'s Contacts. To change or remove an existing person, use the Contacts tab.'
+                : 'Everyone you add here is saved under this school\'s Contacts automatically — no need to add them again.'}
+            </p>
           </div>
 
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

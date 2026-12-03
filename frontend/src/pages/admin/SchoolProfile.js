@@ -223,7 +223,7 @@ export default function SchoolProfile() {
     setEditForm({
       school_name: school.school_name || '', school_type: school.school_type || 'CBSE',
       school_category: school.school_category || '',
-      group_id: school.group_id || '', phone: school.phone || '', email: school.email || '',
+      group_id: school.group_id || '', phone: school.phone || '', landline: school.landline || '', email: school.email || '',
       alternate_contact: school.alternate_contact || '', city: school.city || '', state: school.state || '',
       address: school.address || '', pincode: school.pincode || '',
       primary_contact_name: school.primary_contact_name || '', designation: school.designation || '',
@@ -327,7 +327,8 @@ export default function SchoolProfile() {
                 </div>
                 <div className="px-5 py-1">
                   <InfoRow label="Address"  value={school.address} tm={tk.tm} t2={tk.t2} />
-                  <InfoRow label="Phone"    value={school.phone}   href={school.phone ? `tel:${school.phone}` : null}            tm={tk.tm} t2={tk.t2} />
+                  <InfoRow label="Mobile"   value={school.phone}   href={school.phone ? `tel:${school.phone}` : null}            tm={tk.tm} t2={tk.t2} />
+                  <InfoRow label="Landline" value={school.landline} href={school.landline ? `tel:${school.landline}` : null}      tm={tk.tm} t2={tk.t2} />
                   <InfoRow label="Email"    value={school.email}   href={school.email ? `mailto:${school.email}` : null}         tm={tk.tm} t2={tk.t2} />
                   <InfoRow label="Website"  value={school.website} href={school.website}                                          tm={tk.tm} t2={tk.t2} />
                   <InfoRow label="Contact"  value={school.primary_contact_name ? `${school.primary_contact_name}${school.designation ? ' · ' + school.designation : ''}` : null} tm={tk.tm} t2={tk.t2} />

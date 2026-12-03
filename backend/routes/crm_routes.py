@@ -5136,6 +5136,8 @@ async def create_school(request: Request):
     user = await get_current_user(request)
     body = await request.json()
     school_id = f"sch_{uuid.uuid4().hex[:12]}"
+    import services.school_contacts as _sc
+    _people = _sc.clean_people(body.get("contacts"))       # the people typed in the Add School form
     # Owner: explicit, else the creating sales rep owns what they add.
     owner = body.get("assigned_to") or (user["email"] if has_team(user, "sales") else "")
     owner_name = body.get("assigned_name") or (user["name"] if owner == user["email"] else "")
@@ -5151,12 +5153,13 @@ async def create_school(request: Request):
         "website": body.get("website", ""),
         "email": body.get("email", ""),
         "phone": body.get("phone", ""),
+        "landline": body.get("landline", ""),          # office line with STD code, e.g. 011-23456789
         "city": body.get("city", ""),
         "state": body.get("state", ""),
         "pincode": body.get("pincode", ""),
         "address": body.get("address", ""),
-        "primary_contact_name": body.get("primary_contact_name", ""),
-        "designation": body.get("designation", ""),
+        "primary_contact_name": body.get("primary_contact_name", "") or (_people[0]["name"] if _people else ""),
+        "designation": body.get("designation", "") or (_people[0]["designation"] if _people else ""),
         "alternate_contact": body.get("alternate_contact", ""),
         "school_strength": _coerce_int(body.get("school_strength"), 0),
         "number_of_branches": _coerce_int(body.get("number_of_branches"), 1),
@@ -5180,6 +5183,9 @@ async def create_school(request: Request):
     if incoming_tags is not None:
         school_doc["tag_ids"] = await _resolve_tags(incoming_tags, user["email"])
     await db.schools.insert_one(school_doc)
+    # Everyone named on the form becomes a real contact of the school — so they
+    # show under Contacts, can be called, tagged and put in a drip.
+    await _sc.sync_people(db, school_doc, _people or _sc.primary_of(school_doc), user["email"])
     return await db.schools.find_one({"school_id": school_id}, {"_id": 0})
 
 
@@ -5354,7 +5360,7 @@ async def update_school(school_id: str, request: Request):
     body = await request.json()
     allowed = {}
     for k in ("school_name", "school_type", "school_category", "board", "group_id", "website", "email", "phone",
-              "city", "state", "pincode", "address", "primary_contact_name", "designation",
+              "landline", "city", "state", "pincode", "address", "primary_contact_name", "designation",
               "alternate_contact", "school_strength", "number_of_branches",
               "annual_budget_range", "existing_vendor", "gstin", "social_profiles",
               "linkedin_url", "instagram_url", "anniversary",
@@ -5376,7 +5382,12 @@ async def update_school(school_id: str, request: Request):
         allowed["number_of_branches"] = _coerce_int(allowed["number_of_branches"], 1)
     allowed["last_activity_date"] = datetime.now(timezone.utc).isoformat()
     await db.schools.update_one({"school_id": school_id}, {"$set": allowed})
-    return await db.schools.find_one({"school_id": school_id}, {"_id": 0})
+    _saved = await db.schools.find_one({"school_id": school_id}, {"_id": 0})
+    # A contact name / designation typed on the school is kept in step with Contacts.
+    if "primary_contact_name" in allowed or "designation" in allowed or body.get("contacts"):
+        import services.school_contacts as _sc
+        await _sc.sync_people(db, _saved, _sc.clean_people(body.get("contacts")) + _sc.primary_of(_saved), user["email"])
+    return _saved
 
 
 @router.delete("/schools/{school_id}")

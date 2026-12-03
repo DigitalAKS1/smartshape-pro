@@ -2173,8 +2173,29 @@ async def mis_schedule_loop():
         await asyncio.sleep(120)
 
 
+async def school_contact_sync_loop():
+    """Every night (after 01:00 IST, once a day): a contact name written on a school
+    but missing from its Contacts is created there (services/school_contacts.py)."""
+    log.info("[scheduler] school → contact nightly sync loop started")
+    while True:
+        try:
+            now_ist = datetime.now(IST)
+            today = now_ist.date().isoformat()
+            cfg = await db.settings.find_one({"type": "school_contact_sync"}, {"_id": 0}) or {}
+            if cfg.get("enabled", True) and cfg.get("last_day") != today and now_ist.strftime("%H:%M") >= "01:00":
+                await db.settings.update_one({"type": "school_contact_sync"}, {"$set": {"last_day": today}}, upsert=True)
+                from services.school_contacts import sync_all
+                res = await sync_all(db)
+                await db.settings.update_one({"type": "school_contact_sync"}, {"$set": {"last_result": res, "last_run": now_ist.isoformat()}})
+                log.info(f"[school-contact-sync] {res}")
+        except Exception as exc:
+            log.error(f"[school-contact-sync loop] {exc}")
+        await asyncio.sleep(600)
+
+
 async def start_scheduler():
     """Start all background automation loops. Call once from FastAPI startup."""
+    asyncio.create_task(school_contact_sync_loop())
     asyncio.create_task(mis_schedule_loop())
     asyncio.create_task(data_quality_task_loop())
     asyncio.create_task(email_sender_loop())
