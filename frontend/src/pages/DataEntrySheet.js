@@ -1,7 +1,7 @@
-import React, { useEffect, useRef, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertTriangle, ArrowLeft, Check, UserPlus, FileSpreadsheet, FolderOpen, HelpCircle, Plus, Save, Trash2, X } from 'lucide-react';
+import { AlertTriangle, ArrowLeft, Check, Copy, UserPlus, FileSpreadsheet, FolderOpen, HelpCircle, Plus, Save, Trash2, X } from 'lucide-react';
 import { dataEntry, lookups, tags as tagsApi } from '../lib/api';
 import { useAuth } from '../contexts/AuthContext';
 import AdminLayout from '../components/layouts/AdminLayout';
@@ -158,6 +158,60 @@ export default function DataEntrySheet() {
 
   const pending = rows.map((r, i) => ({ r, i })).filter(({ r }) => (!r.school_id || r._dirty) && hasData(r));
 
+  // ── Duplicates. Pasting is never stopped: repeats are only highlighted, and can
+  // then be filtered and removed. A repeated school NAME alone is not a duplicate —
+  // one school has many people — so a row repeats when its mobile, its email, or
+  // its school + city + contact name is already on an earlier row.
+  const d10 = (v) => { const d = String(v || '').replace(/\D/g, ''); return d.length >= 10 ? d.slice(-10) : ''; };
+  const nk = (v) => String(v || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+  const repeats = useMemo(() => {
+    const first = {}, out = {};
+    rows.forEach((r, i) => {
+      if (!hasData(r)) return;
+      const keys = [];
+      if (d10(r.phone)) keys.push(['same mobile', `p:${d10(r.phone)}`]);
+      if (String(r.email || '').trim()) keys.push(['same email', `e:${String(r.email).trim().toLowerCase()}`]);
+      if (nk(r.school_name)) keys.push(['same school and contact', `n:${nk(r.school_name)}|${nk(r.city)}|${nk(r.name)}`]);
+      for (const [why, k] of keys) {
+        if (first[k] === undefined) { first[k] = i; continue; }
+        if (!out[i]) out[i] = { of: first[k], why };
+        if (!out[first[k]]) out[first[k]] = { of: -1, why };     // the original: shown, never removed
+      }
+    });
+    return out;
+  }, [rows]); // eslint-disable-line react-hooks/exhaustive-deps
+  const [inCrm, setInCrm] = useState({});            // row index → {contact, school} from the server
+  const [dupOnly, setDupOnly] = useState(false);
+  const checkSig = rows.map((r, i) => (!r.school_id && hasData(r) ? `${i}:${nk(r.school_name)}|${nk(r.city)}|${d10(r.phone)}` : '')).filter(Boolean).join(',');
+  useEffect(() => {
+    if (!checkSig) { setInCrm({}); return undefined; }
+    const t = setTimeout(() => {
+      const idx = rows.map((r, i) => (!r.school_id && hasData(r) ? i : -1)).filter(i => i >= 0).slice(0, 500);
+      dataEntry.check(idx.map(i => ({ school_name: rows[i].school_name, city: rows[i].city, phone: rows[i].phone })))
+        .then(res => { const m = {}; (res.data?.results || []).forEach((x, j) => { if (x.contact || x.school) m[idx[j]] = x; }); setInCrm(m); })
+        .catch(() => {});
+    }, 700);
+    return () => clearTimeout(t);
+  }, [checkSig]); // eslint-disable-line react-hooks/exhaustive-deps
+  const dupMsg = (i) => {
+    const d = repeats[i];
+    if (d) return d.of >= 0 ? `Duplicate of row ${d.of + 1} (${d.why})` : `Repeated below (${d.why})`;
+    const c = inCrm[i];
+    if (c?.contact) return `Mobile already in CRM: ${c.contact}`;
+    if (c?.school) return 'School already in CRM — will be linked, not duplicated';
+    return '';
+  };
+  const repeatRows = Object.keys(repeats).map(Number).filter(i => repeats[i].of >= 0 && !rows[i]?.school_id);
+  const crmRows = Object.keys(inCrm).map(Number).filter(i => inCrm[i]?.contact && !rows[i]?.school_id);
+  const flagged = new Set([...Object.keys(repeats).map(Number), ...Object.keys(inCrm).map(Number)]);
+  const dropRows = (list, label) => {
+    if (!list.length) return;
+    const gone = new Set(list);
+    setRows(rs => { const left = rs.filter((_, i) => !gone.has(i)); return left.length ? left : [blank()]; });
+    setSel(new Set()); setDupOnly(false);
+    toast.success(`${list.length} ${label} removed`);
+  };
+
   const save = async () => {
     if (!pending.length) { toast.info('Nothing new to save'); return; }
     setSaving(true);
@@ -293,6 +347,25 @@ export default function DataEntrySheet() {
         <span><b>{pending.length}</b> ready to save</span>
         <span className="text-emerald-600"><b>{savedCount}</b> saved</span>
         {errCount > 0 && <span className="text-red-500"><b>{errCount}</b> need fixing</span>}
+        {flagged.size > 0 && (
+          <span className="inline-flex flex-wrap items-center gap-2 rounded-md bg-orange-500/10 border border-orange-400/50 px-2 py-0.5" data-testid="dup-bar">
+            <Copy className="h-3.5 w-3.5 text-orange-500" />
+            <b className="text-orange-600">{flagged.size}</b> <span className="text-orange-600">duplicate / already-in-CRM rows</span>
+            <label className="inline-flex items-center gap-1 cursor-pointer text-[var(--text-secondary)]">
+              <input type="checkbox" checked={dupOnly} onChange={e => setDupOnly(e.target.checked)} data-testid="dup-only" /> show only these
+            </label>
+            {repeatRows.length > 0 && (
+              <button type="button" onClick={() => dropRows(repeatRows, 'repeated row(s)')} className="underline text-[#e94560] font-medium" data-testid="dup-remove">
+                Remove {repeatRows.length} repeated
+              </button>
+            )}
+            {crmRows.length > 0 && (
+              <button type="button" onClick={() => dropRows(crmRows, 'row(s) already in CRM')} className="underline text-[#e94560] font-medium">
+                Remove {crmRows.length} already in CRM
+              </button>
+            )}
+          </span>
+        )}
         {help && <span className="text-[var(--text-muted)]">Keys: Enter/↓ next row · Tab/→ next column · Ctrl+S save · Same School Name + City = same school (no duplicate)</span>}
       </div>
 
@@ -349,7 +422,7 @@ export default function DataEntrySheet() {
 
       <datalist id="de-cat">{cats.map(c => <option key={c} value={c} />)}</datalist>
       <div onScroll={() => tagMenu && tagMenu.r !== 'bulk' && setTagMenu(null)} className="overflow-auto border border-[var(--border-color)] rounded-lg max-h-[calc(100vh-250px)] min-h-[320px]">
-        <table className="text-sm border-collapse" style={{ minWidth: COLS.reduce((a, c) => a + c.w, 200) }}>
+        <table data-nocopy className="text-sm border-collapse" style={{ minWidth: COLS.reduce((a, c) => a + c.w, 200) }}>
           <thead className="sticky top-0 z-10">
             <tr>
               <th className="sticky left-0 z-20 bg-[var(--bg-card)] border border-[var(--border-color)]" />
@@ -376,8 +449,10 @@ export default function DataEntrySheet() {
             {rows.map((row, r) => {
               const saved = !!row.school_id && !row._dirty;
               const twinRow = r > 0 && sameSchool(row, rows[r - 1]);       // 2nd, 3rd… contact of the school above
+              const dup = dupMsg(r);
+              if (dupOnly && !dup) return null;
               return (
-                <tr key={r} className={`${row._err ? 'bg-red-500/10' : saved ? 'bg-emerald-500/5' : ''} ${!twinRow && r > 0 && hasData(row) ? 'border-t-2 border-t-[var(--text-muted)]' : ''}`}>
+                <tr key={r} title={dup || undefined} className={`${row._err ? 'bg-red-500/10' : dup ? (repeats[r] ? 'bg-orange-400/25' : 'bg-orange-400/10') : saved ? 'bg-emerald-500/5' : ''} ${!twinRow && r > 0 && hasData(row) ? 'border-t-2 border-t-[var(--text-muted)]' : ''}`}>
                   <td className="sticky left-0 z-[5] bg-[var(--bg-card)] border border-[var(--border-color)] text-center text-xs text-[var(--text-muted)] px-1 whitespace-nowrap">
                     <label className="inline-flex items-center gap-1 cursor-pointer"><input type="checkbox" checked={sel.has(r)} onChange={() => toggleSel(r)} />{r + 1}</label>
                   </td>
@@ -424,6 +499,7 @@ export default function DataEntrySheet() {
                   })}
                   <td className={`px-2 border border-[var(--border-color)] text-xs whitespace-nowrap ${row._err ? 'text-red-500' : 'text-emerald-600'}`}>
                     {row._err ? `⚠ ${row._err}` : saved ? <span className={/^(Missing|Recheck)/.test(String(row._status || '')) ? 'text-amber-600' : ''}>{/^(Missing|Recheck)/.test(String(row._status || '')) ? '⚠' : '✓'} {row._status || 'Saved'}</span> : row._dirty ? <span className="text-amber-600">Edited — press Save</span> : hasData(row) ? <span className="text-[var(--text-muted)]">Not saved yet</span> : ''}
+                    {dup && <span className="ml-2 font-medium text-orange-600">⧉ {dup}</span>}
                     {hasData(row) && (
                       <button type="button" onClick={() => addContactRow(r)} data-testid={`add-contact-${r}`}
                         title="Add another contact person for this same school"

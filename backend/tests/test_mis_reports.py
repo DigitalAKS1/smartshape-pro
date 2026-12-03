@@ -140,6 +140,10 @@ def test_scoped_user_sees_only_own_and_allowed_reports(db, monkeypatch):
     with pytest.raises(HTTPException) as e:
         _run(mis.run_report("purchase_report", _Req(), format="json"))
     assert e.value.status_code == 403
+    assert cat["can_download"] is False                     # may read on screen, may not take a file out
+    with pytest.raises(HTTPException) as e:
+        _run(mis.run_report("call_report", _Req(), date_from=TODAY, date_to=TODAY, format="xlsx"))
+    assert e.value.status_code == 403
     _as(STORE, monkeypatch)
     assert _run(mis.catalogue(_Req()))["reports"] == []
 

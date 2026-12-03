@@ -140,7 +140,7 @@ export default function MISReports() {
           <BarChart3 className="h-6 w-6 text-[#e94560]" />
           <div>
             <h1 className="text-xl font-semibold text-[var(--text-primary)] leading-tight">MIS Reports</h1>
-            <p className="text-xs text-[var(--text-muted)]">Pick a report, choose the dates, then download it as Excel or PDF — with the chart.</p>
+            <p className="text-xs text-[var(--text-muted)]">{cat.can_download ? 'Pick a report, choose the dates, then download it as Excel or PDF — with the chart.' : 'Pick a report and choose the dates. Downloading is for the admin only.'}</p>
           </div>
         </div>
 
@@ -187,12 +187,14 @@ export default function MISReports() {
               <button type="button" onClick={load} className={`${btn} border border-[var(--border-color)] text-[var(--text-secondary)]`} title="Refresh">
                 <RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} />
               </button>
+              {cat.can_download && (<>
               <button type="button" onClick={() => download('xlsx')} disabled={!rep || !!busy} className={`${btn} bg-emerald-600 text-white`} data-testid="mis-xlsx">
                 <FileSpreadsheet className="h-4 w-4" /> {busy === 'xlsx' ? 'Preparing…' : 'Excel'}
               </button>
               <button type="button" onClick={() => download('pdf')} disabled={!rep || !!busy} className={`${btn} bg-[#e94560] text-white`} data-testid="mis-pdf">
                 <FileText className="h-4 w-4" /> {busy === 'pdf' ? 'Preparing…' : 'PDF'}
               </button>
+              </>)}
             </div>
             {cat.own_only && <p className="text-xs text-amber-600">You are seeing your own records only.</p>}
 

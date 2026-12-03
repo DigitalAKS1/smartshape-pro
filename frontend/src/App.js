@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
+import CopyGuard from './components/CopyGuard';
 import { Toaster } from './components/ui/sonner';
 import CallWidget from './components/telephony/CallWidget';
 import ProtectedRoute from './components/ProtectedRoute';
@@ -321,6 +322,7 @@ function App() {
             <AppRouter />
             <OfflineBanner />
             <CallWidget />
+            <CopyGuard />
             <Toaster position="top-right" />
           </AuthProvider>
         </BrowserRouter>

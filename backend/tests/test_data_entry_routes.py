@@ -222,3 +222,14 @@ def test_mark_verified_clears_recheck_and_is_scoped(db, monkeypatch):
     with pytest.raises(HTTPException) as e:
         _run(de.mark_school_verified("s_other", FakeRequest({})))
     assert e.value.status_code == 403
+
+
+def test_check_rows_flags_existing_mobile_and_school(db, monkeypatch):
+    _save(ADMIN, [{"school_name": "Rose Valley School", "city": "Agra", "name": "Mr R", "phone": "98765 43210"}], monkeypatch)
+    out = _run(de.check_rows(FakeRequest({"rows": [
+        {"school_name": "rose valley school", "city": "Agra", "phone": "+91 9876543210"},
+        {"school_name": "Rose Valley School", "city": "Delhi", "phone": "9000000099"},
+        {"school_name": "Brand New School", "phone": ""}, {}]})))["results"]
+    assert out[0]["school"] is True and out[0]["contact"].startswith("Mr R @ Rose Valley")
+    assert out[1] == {"contact": "", "school": False}            # same name, another city, new number
+    assert out[2] == {"contact": "", "school": False} and out[3] == {"contact": "", "school": False}

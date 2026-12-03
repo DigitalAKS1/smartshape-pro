@@ -43,7 +43,8 @@ async def catalogue(request: Request):
     if not _own_only(user):
         async for u in db.users.find({"is_active": {"$ne": False}}, {"_id": 0, "email": 1, "name": 1}).sort("name", 1):
             agents.append({"email": u["email"], "name": u.get("name") or u["email"]})
-    return {"reports": reports, "agents": agents, "own_only": _own_only(user)}
+    return {"reports": reports, "agents": agents, "own_only": _own_only(user),
+            "can_download": _is_admin(user)}
 
 
 def _dates(date_from: str, date_to: str) -> tuple:
@@ -78,6 +79,8 @@ async def run_report(key: str, request: Request, date_from: str = "", date_to: s
     report = await mr.run(db, key, f)
     if format == "json":
         return report
+    if not _is_admin(user):          # taking data out of the CRM as a file is the admin's right only
+        raise HTTPException(403, "Only the admin can download reports")
     stem = re.sub(r"[^A-Za-z0-9]+", "_", report["title"]).strip("_")
     stem += f"_{d1}_to_{d2}" if report["uses_dates"] else f"_{datetime.now(IST).date().isoformat()}"
     if format == "xlsx":

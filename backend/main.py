@@ -82,6 +82,39 @@ app = FastAPI(title="SmartShape Pro API", version="1.0.0")
 # Read-only (GET) requests read from a replica secondary — see database.py.
 app.add_middleware(SecondaryReadsMiddleware)
 
+
+# ── Only the admin may take CRM records out as a file ───────────────────────
+# Bulk exports of people / schools / quotations / form answers. Working documents
+# (a single order's Tally file, a mail run's address labels, stock, attendance,
+# expenses) are NOT here — the teams that own that work still need them.
+import re as _re
+ADMIN_ONLY_EXPORTS = tuple(_re.compile(x) for x in (
+    r"/api/export/(contacts|schools|quotations|users|field-visits)",
+    r"/api/forms/[^/]+/export\.(csv|xlsx)",
+    r"/api/master-import/export(\.xlsx)?",
+    r"/api/duplicate-schools/export\.xlsx",
+    r"/api/crm/duplicate-schools/export\.xlsx",
+))
+
+
+def export_needs_admin(path: str) -> bool:
+    return any(rx.fullmatch(path.rstrip("/")) for rx in ADMIN_ONLY_EXPORTS)
+
+
+@app.middleware("http")
+async def admin_only_exports(request, call_next):
+    if request.method == "GET" and export_needs_admin(request.url.path):
+        from fastapi import HTTPException as _HE
+        from fastapi.responses import JSONResponse as _JR
+        from auth_utils import get_current_user as _me
+        try:
+            _user = await _me(request)
+        except _HE as e:
+            return _JR({"detail": e.detail}, status_code=e.status_code)
+        if _user.get("role") != "admin":
+            return _JR({"detail": "Only the admin can export data out of the CRM"}, status_code=403)
+    return await call_next(request)
+
 ALLOWED_ORIGINS = [
     "http://localhost:3000",
     "https://smartshaperpro.netlify.app",

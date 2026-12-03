@@ -258,3 +258,53 @@ async def mark_school_verified(school_id: str, request: Request):
         "needs_recheck": False, "verified_by": user.get("email"),
         "verified_at": datetime.now(timezone.utc).isoformat()}})
     return {"ok": True}
+
+
+def _d10(v) -> str:
+    d = re.sub(r"\D", "", str(v or ""))
+    return d[-10:] if len(d) >= 10 else ""
+
+
+def _nk(v) -> str:
+    return re.sub(r"[^a-z0-9]", "", str(v or "").lower())
+
+
+@router.post("/data-entry/check")
+async def check_rows(request: Request):
+    """Tell the sheet which of its (unsaved) rows are already in the CRM — the same
+    mobile number on a contact, or the same school name (+ city). Read-only: it
+    never blocks a paste or a save, it only lets the sheet highlight the row."""
+    user = await get_current_user(request)
+    require_module(user, "leads", "read_write")
+    body = await request.json()
+    rows = (body.get("rows") or [])[:500]
+    rdb = reader(db)
+    phones = {}
+    for i, r in enumerate(rows):
+        p = _d10((r or {}).get("phone"))
+        if p:
+            phones.setdefault(p, []).append(i)
+    found = {}
+    if phones:
+        forms = [f for p in phones for f in (p, "91" + p, "+91" + p, "0" + p)]
+        async for c in rdb.contacts.find({"is_deleted": {"$ne": True}, "phone_norm": {"$in": forms}},
+                                         {"_id": 0, "name": 1, "phone_norm": 1, "school_id": 1}):
+            found.setdefault(_d10(c.get("phone_norm")), c)
+    sids = list({c.get("school_id") for c in found.values() if c.get("school_id")})
+    sname = {s["school_id"]: s.get("school_name", "") async for s in rdb.schools.find(
+        {"school_id": {"$in": sids}}, {"_id": 0, "school_id": 1, "school_name": 1})} if sids else {}
+    known = {}
+    async for s in rdb.schools.find({"is_deleted": {"$ne": True}}, {"_id": 0, "school_name": 1, "city": 1}):
+        known.setdefault(_nk(s.get("school_name")), set()).add(_nk(s.get("city")))
+    out = []
+    for r in rows:
+        r = r or {}
+        res = {"contact": "", "school": False}
+        c = found.get(_d10(r.get("phone")))
+        if c:
+            res["contact"] = " @ ".join(x for x in (c.get("name") or "", sname.get(c.get("school_id"), "")) if x) or "a contact"
+        nk, ck = _nk(r.get("school_name")), _nk(r.get("city"))
+        if nk and nk in known and (not ck or ck in known[nk] or "" in known[nk]):
+            res["school"] = True
+        out.append(res)
+    return {"results": out}
