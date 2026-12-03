@@ -710,6 +710,20 @@ export const pastPurchases = {
 };
 
 // Generic lookup masters — School Category, Product Category, Package Type, …
+// MIS Reports — catalogue, run, and download (Excel / PDF) with the server's file name
+export const misReports = {
+  catalogue: () => API.get('/mis/reports'),
+  run: (key, params) => API.get(`/mis/reports/${key}`, { params }),
+  download: (key, params) => API.get(`/mis/reports/${key}`, { params: { ...params, t: Date.now() }, responseType: 'blob' }).then(res => {
+    const cd = res.headers['content-disposition'] || '';
+    const m = /filename\*=UTF-8''([^;]+)/i.exec(cd) || /filename="?([^";]+)"?/i.exec(cd);
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(res.data);
+    a.download = m ? decodeURIComponent(m[1]) : `${key}.${params.format}`;
+    document.body.appendChild(a); a.click(); document.body.removeChild(a);
+  }),
+};
+
 export const dataEntry = {
   save: (rows) => API.post('/data-entry/rows', { rows }),
   existing: (q, incomplete) => API.get('/data-entry/existing', { params: { q: q || '', limit: incomplete ? 300 : 100, incomplete: !!incomplete } }),

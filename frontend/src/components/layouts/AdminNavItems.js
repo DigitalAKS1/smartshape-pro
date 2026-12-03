@@ -21,6 +21,7 @@ export const MODULE_ROUTE_MAP = {
     { path: '/quotation-requests', icon: Inbox, label: 'Quotation Requests' },
     { path: '/catalogue-master', icon: Layers, label: 'Catalogue Master' },
     { path: '/orders', icon: ShoppingCart, label: 'Orders & Holds' },
+    { path: '/mis-reports', icon: BarChart3, label: 'MIS Reports', group: 'Reports' },
   ],
   inventory: { path: '/inventory', icon: Package, label: 'Inventory' },
   purchase_alerts: { path: '/purchase-alerts', icon: AlertTriangle, label: 'Purchase Alerts' },
@@ -30,6 +31,9 @@ export const MODULE_ROUTE_MAP = {
   analytics: [
     // The catalogue of every report — the way in to the ones below it.
     { path: '/reports', icon: BarChart3, label: 'Reports' },
+    // Downloadable reports (Excel / PDF with chart). Listed under several modules so
+    // every team reaches it; the sidebar shows it once.
+    { path: '/mis-reports', icon: BarChart3, label: 'MIS Reports', group: 'Reports' },
     { path: '/analytics', icon: BarChart3, label: 'Analytics' },
     { path: '/admin-control', icon: ShieldCheck, label: 'Admin Control' },
     { path: '/conversion', icon: TrendingUp, label: 'Conversion Tracking' },
@@ -48,6 +52,7 @@ export const MODULE_ROUTE_MAP = {
     { path: '/calls', icon: PhoneCall, label: 'Call Log' },
     { path: '/data-entry', icon: FileSpreadsheet, label: 'Data Entry Sheet' },
     { path: '/crm-masters', icon: Layers, label: 'CRM Masters' },
+    { path: '/mis-reports', icon: BarChart3, label: 'MIS Reports', group: 'Reports' },
     { path: '/dispatch-tracking', icon: Package, label: 'Dispatch Tracking' },
     { path: '/customer-engagement', icon: Heart, label: 'Customer Engagement', group: 'Marketing & Outreach' },
     { path: '/offline-mail', icon: Mail, label: 'Offline Mail (Post)', group: 'Marketing & Outreach' },
@@ -130,7 +135,10 @@ export function buildSidebarGroups(user) {
   // module) so one big module does not become one endless list.
   const groups = [];
   const byLabel = new Map();
+  const seen = new Set();
   const add = (label, item) => {
+    if (seen.has(item.path)) return;            // an item offered by several modules appears once
+    seen.add(item.path);
     if (!byLabel.has(label)) { const g = { label, items: [] }; byLabel.set(label, g); groups.push(g); }
     byLabel.get(label).items.push(item);
   };
