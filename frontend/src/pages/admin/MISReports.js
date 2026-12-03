@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
-import { BarChart3, CalendarClock, Download, FileSpreadsheet, FileText, LayoutDashboard, RefreshCw, Search, Table2 } from 'lucide-react';
+import { BarChart3, CalendarClock, ChevronDown, Download, FileSpreadsheet, FileText, Filter, LayoutDashboard, RefreshCw, Search, Table2, X } from 'lucide-react';
 import AdminLayout from '../../components/layouts/AdminLayout';
 import { misReports } from '../../lib/api';
 import ReportChart, { fmt } from '../../components/mis/ReportChart';
@@ -45,6 +45,13 @@ export default function MISReports() {
   const [q, setQ] = useState('');
   const [sort, setSort] = useState({ key: '', dir: 1 });
   const [limit, setLimit] = useState(200);
+  // Column filters of the open report: tick-lists (Vendor, Status, Agent…) and one number range.
+  const [sel, setSel] = useState({});
+  const [numKey, setNumKey] = useState('');
+  const [numMin, setNumMin] = useState('');
+  const [numMax, setNumMax] = useState('');
+  const [openFacet, setOpenFacet] = useState('');
+  useEffect(() => { setSel({}); setNumKey(''); setNumMin(''); setNumMax(''); setOpenFacet(''); }, [key]);
 
   useEffect(() => {
     misReports.catalogue().then(r => { setCat(r.data); if (r.data.reports?.length) setKey(k => k || r.data.reports[0].key); })
@@ -52,20 +59,29 @@ export default function MISReports() {
   }, []);
 
   const params = useMemo(() => ({ date_from: from, date_to: to, agent }), [from, to, agent]);
+  const flt = useMemo(() => {
+    const picked = Object.fromEntries(Object.entries(sel).filter(([, v]) => v.length));
+    const num = numKey && (numMin !== '' || numMax !== '') ? { [numKey]: [numMin, numMax] } : {};
+    return Object.keys(picked).length || Object.keys(num).length ? JSON.stringify({ sel: picked, num }) : '';
+  }, [sel, numKey, numMin, numMax]);
+  const runParams = useMemo(() => (flt ? { ...params, flt } : params), [params, flt]);
+  const activeFilters = Object.values(sel).filter(v => v.length).length + (numKey && (numMin !== '' || numMax !== '') ? 1 : 0);
+  const toggleSel = (col, value) => setSel(v => { const cur = v[col] || []; return { ...v, [col]: cur.includes(value) ? cur.filter(x => x !== value) : [...cur, value] }; });
+  const clearFilters = () => { setSel({}); setNumMin(''); setNumMax(''); setOpenFacet(''); };
   const load = useCallback(() => {
     if (!key || view !== 'reports') return;
     setLoading(true);
-    misReports.run(key, params).then(r => { setRep(r.data); setSort({ key: '', dir: 1 }); setLimit(200); })
+    misReports.run(key, runParams).then(r => { setRep(r.data); setSort({ key: '', dir: 1 }); setLimit(200); })
       .catch(e => { setRep(null); toast.error(e?.response?.data?.detail || 'Could not run the report'); })
       .finally(() => setLoading(false));
-  }, [key, params, view]);
+  }, [key, runParams, view]);
   useEffect(() => { load(); }, [load]);
 
   const pick = (id) => { setRange(id); if (id !== 'custom') setDates(preset(id)); };
   const openReport = (k) => { setKey(k); setQ(''); setView('reports'); window.scrollTo({ top: 0 }); };
   const download = async (format) => {
     setBusy(format);
-    try { await misReports.download(key, { ...params, format }); }
+    try { await misReports.download(key, { ...runParams, format }); }
     catch { toast.error('Download failed'); }
     finally { setBusy(''); }
   };
@@ -188,6 +204,59 @@ export default function MISReports() {
                   </>
                 )}
               </div>
+
+              {/* Filters: every report offers its own, worked out from its columns */}
+              {rep && ((rep.facets || []).length > 0 || (rep.number_filters || []).length > 0) && (
+                <div className="rounded-xl border border-[var(--border-color)] bg-[var(--bg-card)] px-3 py-2 flex flex-wrap items-center gap-2" data-testid="mis-filters">
+                  <span className="inline-flex items-center gap-1 text-sm font-semibold text-[var(--text-primary)]"><Filter className="h-4 w-4 text-[#e94560]" /> Filter</span>
+                  {(rep.facets || []).map(fc => {
+                    const picked = sel[fc.key] || [];
+                    return (
+                      <div key={fc.key} className="relative">
+                        <button type="button" onClick={() => setOpenFacet(o => (o === fc.key ? '' : fc.key))} data-testid={`mis-facet-${fc.key}`}
+                          className={`inline-flex items-center gap-1 h-8 px-2.5 rounded-lg border text-sm ${picked.length ? 'border-[#e94560] text-[#e94560] bg-[#e94560]/5 font-medium' : 'border-[var(--border-color)] text-[var(--text-secondary)]'}`}>
+                          {fc.label}{picked.length ? ` (${picked.length})` : ''} <ChevronDown className="h-3.5 w-3.5" />
+                        </button>
+                        {openFacet === fc.key && (
+                          <div className="absolute left-0 top-9 z-30 w-64 max-h-72 overflow-auto rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] shadow-xl p-1">
+                            {fc.options.map(o => (
+                              <label key={o.value} className="flex items-center gap-2 px-2 py-1.5 rounded-md text-sm cursor-pointer hover:bg-[var(--bg-hover)] text-[var(--text-primary)]">
+                                <input type="checkbox" className="accent-[#e94560]" checked={picked.includes(o.value)} onChange={() => toggleSel(fc.key, o.value)} />
+                                <span className="truncate">{o.value}</span>
+                                <span className="ml-auto text-xs text-[var(--text-muted)]">{o.count}</span>
+                              </label>
+                            ))}
+                            <button type="button" onClick={() => setOpenFacet('')} className="w-full mt-1 h-8 rounded-md bg-[#e94560] text-white text-sm font-medium">Done</button>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                  {(rep.number_filters || []).length > 0 && (
+                    <span className="inline-flex items-center gap-1">
+                      <select className={inp + ' h-8'} value={numKey} onChange={e => setNumKey(e.target.value)} data-testid="mis-num-col">
+                        <option value="">Number between…</option>
+                        {rep.number_filters.map(n => <option key={n.key} value={n.key}>{n.label}</option>)}
+                      </select>
+                      {numKey && (
+                        <>
+                          <input type="number" className={inp + ' h-8 w-24'} placeholder="from" value={numMin} onChange={e => setNumMin(e.target.value)} />
+                          <span className="text-[var(--text-muted)] text-sm">to</span>
+                          <input type="number" className={inp + ' h-8 w-24'} placeholder="to" value={numMax} onChange={e => setNumMax(e.target.value)} />
+                        </>
+                      )}
+                    </span>
+                  )}
+                  {activeFilters > 0 && (
+                    <>
+                      <button type="button" onClick={clearFilters} className="inline-flex items-center gap-1 h-8 px-2 text-sm text-[#e94560] hover:underline" data-testid="mis-clear-filters">
+                        <X className="h-3.5 w-3.5" /> Clear filters
+                      </button>
+                      <span className="text-xs text-[var(--text-muted)]">Showing {rep.rows.length} of {rep.total_rows} rows — Excel and PDF download the same filtered view.</span>
+                    </>
+                  )}
+                </div>
+              )}
 
               {loading && !rep && <div className="p-10 text-center text-[var(--text-muted)]">Loading report…</div>}
               {rep && (

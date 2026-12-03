@@ -657,9 +657,92 @@ REPORTS = {
 }
 
 
+# ───────────────────────────── column filters (every report) ─────────────────────────────
+FACET_MAX = 60          # a column with more distinct values than this is not offered as a filter
+_NO_FACET = {"note", "notes", "missing", "name", "ref", "contact", "phone", "tracking", "ship_to", "place",
+             "order_no", "quote_no", "po_no", "metric", "trend", "code"}
+
+
+def facets_of(report: dict) -> tuple:
+    """(choice filters, number filters) a report offers — worked out from its own
+    rows, so a new report gets filters without writing any. A text column becomes
+    a tick-list when its values repeat (Vendor, Status, Agent, City…); every money /
+    number column gets a from–to range."""
+    rows, cols = report.get("rows") or [], report.get("columns") or []
+    choice, number = [], []
+    for c in cols:
+        if c["type"] in ("money", "num", "pct"):
+            number.append({"key": c["key"], "label": c["label"], "type": c["type"]})
+            continue
+        if c["type"] != "text" or c["key"] in _NO_FACET or not rows:
+            continue
+        cnt = collections.Counter(str(r.get(c["key"]) or "(blank)") for r in rows)
+        if 1 < len(cnt) <= FACET_MAX and len(cnt) < max(len(rows), 3):
+            choice.append({"key": c["key"], "label": c["label"],
+                           "options": [{"value": v, "count": n} for v, n in sorted(cnt.items(), key=lambda x: (-x[1], x[0]))]})
+    return choice, number
+
+
+def apply_filters(report: dict, flt: dict) -> dict:
+    """Keep only the rows matching `flt` = {"sel": {col: [values]}, "num": {col: [min, max]}}
+    and re-work the headline numbers and the chart from the rows that remain, so the
+    screen, the Excel and the PDF all show the filtered picture."""
+    sel = {k: set(map(str, v)) for k, v in (flt.get("sel") or {}).items() if v}
+    num = {k: v for k, v in (flt.get("num") or {}).items() if isinstance(v, (list, tuple)) and len(v) == 2 and (v[0] not in (None, "") or v[1] not in (None, ""))}
+    cols = {c["key"]: c for c in report["columns"]}
+    sel = {k: v for k, v in sel.items() if k in cols}
+    num = {k: v for k, v in num.items() if k in cols}
+    if not sel and not num:
+        return report
+
+    def keep(r):
+        for k, vals in sel.items():
+            if str(r.get(k) or "(blank)") not in vals:
+                return False
+        for k, (lo, hi) in num.items():
+            x = _num(r.get(k))
+            if (lo not in (None, "") and x < _num(lo)) or (hi not in (None, "") and x > _num(hi)):
+                return False
+        return True
+
+    rows = [r for r in report["rows"] if keep(r)]
+    summary = [{"label": "Rows (filtered)", "value": len(rows), "type": "num"}]
+    for c in report["columns"]:
+        if c["type"] == "money" or (c["type"] == "num" and len(summary) < 5):
+            summary.append({"label": f"Total {c['label']}", "value": round(sum(_num(r.get(c["key"])) for r in rows), 1), "type": c["type"]})
+    chart = report.get("chart")
+    if chart:
+        x = chart.get("x")
+        series = [s for s in chart.get("series") or [] if s["key"] in cols and cols[s["key"]]["type"] in ("money", "num")]
+        if x in cols:                      # e.g. by vendor / agent: add up the same columns again
+            agg = collections.OrderedDict()
+            for r in rows:
+                d = agg.setdefault(str(r.get(x) or "(blank)"), collections.Counter())
+                d["_count"] += 1
+                for s in series:
+                    d[s["key"]] += _num(r.get(s["key"]))
+            use = series or [{"key": "_count", "label": "Rows"}]
+            data = [{x: k, **{s["key"]: round(v[s["key"]], 1) for s in use}} for k, v in agg.items()]
+            data.sort(key=lambda d: -d[use[0]["key"]])
+            chart = {**chart, "series": use, "data": data[:14]}
+        else:                              # the original chart is by month / date: redraw by the first filter used
+            by = next(iter(sel), None) or next((c["key"] for c in report["columns"] if c["type"] == "text"), None)
+            cnt = collections.Counter(str(r.get(by) or "(blank)") for r in rows) if by else {}
+            chart = {"type": "bar", "x": by, "series": [{"key": "rows", "label": "Rows"}],
+                     "data": [{by: k, "rows": v} for k, v in cnt.most_common(14)]} if cnt else None
+    parts = [f"{cols[k]['label']}: {', '.join(sorted(v))}" for k, v in sel.items()]
+    parts += [f"{cols[k]['label']}: {v[0] if v[0] not in (None, '') else '…'} to {v[1] if v[1] not in (None, '') else '…'}" for k, v in num.items()]
+    return {**report, "rows": rows, "summary": summary, "chart": chart, "filtered": "; ".join(parts),
+            "note": ("Filtered — " + "; ".join(parts) + ". Totals are re-added from the rows shown. " + (report.get("note") or "")).strip()}
+
+
 async def run(db, key: str, f: dict) -> dict:
     title, category, desc, _mod, uses_dates, uses_agent, fn = REPORTS[key]
     out = await fn(db, f)
+    out["facets"], out["number_filters"] = facets_of(out)        # from ALL rows, so choices never vanish
+    out["total_rows"] = len(out["rows"])
+    if f.get("flt"):
+        out = apply_filters(out, f["flt"])
     out.update(key=key, title=title, category=category, description=desc,
                uses_dates=uses_dates, uses_agent=uses_agent, filters=f,
                generated_at=datetime.now(IST).strftime("%d %b %Y, %I:%M %p"))

@@ -236,3 +236,33 @@ def test_dashboard_has_kpis_alerts_and_a_card_per_allowed_report(db, monkeypatch
     _as(STORE, monkeypatch)
     with pytest.raises(HTTPException):
         _run(mis.dashboard(_Req()))
+
+
+# ───────────── column filters on every report ─────────────
+def test_filters_are_offered_and_applied_with_totals_and_chart(db):
+    _run(db.purchase_orders.insert_many([
+        {"po_no": "PO-2", "vendor_name": "Yadav Die", "status": "approved", "created_at": TS, "grand_total": 300, "subtotal": 300, "tax_total": 0, "lines": [{"qty": 5, "received_qty": 5}]},
+        {"po_no": "PO-3", "vendor_name": "SB Dies", "status": "draft", "created_at": TS, "grand_total": 100, "subtotal": 100, "tax_total": 0, "lines": []}]))
+    full = _run(mr.run(db, "purchase_report", dict(F)))
+    fac = {x["key"]: [o["value"] for o in x["options"]] for x in full["facets"]}
+    assert fac["vendor"] == ["SB Dies", "Yadav Die"] and set(fac["status"]) == {"Approved", "Draft"}
+    assert "po_no" not in fac and {"key": "total", "label": "PO Value", "type": "money"} in full["number_filters"]
+    one = _run(mr.run(db, "purchase_report", {**F, "flt": {"sel": {"vendor": ["SB Dies"]}}}))
+    assert [r["po_no"] for r in one["rows"]] == ["PO-3", "PO-1"] or sorted(r["po_no"] for r in one["rows"]) == ["PO-1", "PO-3"]
+    assert {s["label"]: s["value"] for s in one["summary"]}["Total PO Value"] == 800 and one["total_rows"] == 3
+    assert one["chart"]["data"] == [{"vendor": "SB Dies", "value": 0}] or one["chart"]["data"][0]["vendor"] == "SB Dies"
+    assert "Vendor: SB Dies" in one["filtered"] and len(one["facets"][0]["options"]) == 2      # choices stay complete
+    rng = _run(mr.run(db, "purchase_report", {**F, "flt": {"sel": {"status": ["Approved"]}, "num": {"total": [500, ""]}}}))
+    assert [r["po_no"] for r in rng["rows"]] == ["PO-1"]
+    assert mx.to_pdf(one, "Co")[:5] == b"%PDF-" and len(mx.to_xlsx(one)) > 2000
+
+
+def test_filter_param_through_the_route(db, monkeypatch):
+    import json as _json
+    _as(ADMIN, monkeypatch)
+    out = _run(mis.run_report("sales_report", _Req(), date_from=TODAY, date_to=TODAY, format="json",
+                              flt=_json.dumps({"sel": {"status": ["Cancelled"]}})))
+    assert [r["order_no"] for r in out["rows"]] == ["ORD-2"] and out["total_rows"] == 2
+    with pytest.raises(HTTPException) as e:
+        _run(mis.run_report("sales_report", _Req(), flt="{not json"))
+    assert e.value.status_code == 400

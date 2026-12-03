@@ -5,6 +5,7 @@ the report belongs to. A user whose CRM scope is "own" is always filtered to the
 own records — the Agent filter cannot be used to look at a colleague's numbers.
 """
 import asyncio
+import json
 import re
 from datetime import date, datetime, timedelta, timezone
 from urllib.parse import quote as _q
@@ -65,7 +66,7 @@ def _dates(date_from: str, date_to: str) -> tuple:
 
 @router.get("/mis/reports/{key}")
 async def run_report(key: str, request: Request, date_from: str = "", date_to: str = "",
-                     agent: str = "", format: str = "json"):
+                     agent: str = "", format: str = "json", flt: str = ""):
     user = await get_current_user(request)
     if key not in mr.REPORTS:
         raise HTTPException(404, "Unknown report")
@@ -78,6 +79,14 @@ async def run_report(key: str, request: Request, date_from: str = "", date_to: s
     if f["agent"]:
         u = await db.users.find_one({"email": f["agent"]}, {"_id": 0, "name": 1})
         f["agent_name"] = (u or {}).get("name") or f["agent"]
+    if flt:                       # column filters: {"sel": {col: [values]}, "num": {col: [min, max]}}
+        try:
+            parsed = json.loads(flt)
+            if not isinstance(parsed, dict):
+                raise ValueError
+            f["flt"] = parsed
+        except ValueError:
+            raise HTTPException(400, "Bad filter")
     report = await mr.run(db, key, f)
     if format == "json":
         return report

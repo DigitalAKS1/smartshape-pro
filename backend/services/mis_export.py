@@ -26,6 +26,8 @@ def _subtitle(report) -> str:
         bits.append(f"Period: {f.get('date_from')} to {f.get('date_to')}")
     if f.get("agent_name"):
         bits.append(f"Agent: {f['agent_name']}")
+    if report.get("filtered"):
+        bits.append(f"Filter: {report['filtered']}")
     bits.append(f"Generated: {report.get('generated_at', '')}")
     return "   |   ".join(bits)
 
