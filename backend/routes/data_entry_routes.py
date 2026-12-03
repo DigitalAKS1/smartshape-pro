@@ -25,13 +25,15 @@ router = APIRouter()
 MAX_ROWS = 200
 SCHOOL_KEYS = ("school_name", "school_category", "address", "city", "state", "pincode",
                "school_phone", "school_email")
+# typed in the sheet but stored by this route, not by the import engine
+DIRECT_KEYS = ("landline",)
 CONTACT_KEYS = ("name", "designation", "phone", "email")
 EXTRA_KEYS = ("status", "tags")          # applied here, never sent to commit_row
 STAGES = ("new", "contacted", "demo", "quoted", "negotiation")
 
 
 def _clean(row: dict) -> dict:
-    out = {k: str(row.get(k) or "").strip() for k in SCHOOL_KEYS + CONTACT_KEYS + EXTRA_KEYS}
+    out = {k: str(row.get(k) or "").strip() for k in SCHOOL_KEYS + CONTACT_KEYS + EXTRA_KEYS + DIRECT_KEYS}
     # ids come back from an already-saved row being corrected in the sheet
     for k in ("school_id", "contact_id"):
         v = str(row.get(k) or "").strip()
@@ -108,7 +110,7 @@ async def save_rows(request: Request):
                 res["error"] = f"{match['candidates']} schools with this name — add City to pick one"
                 out.append(res)
                 continue
-            keyed = {k: v for k, v in row.items() if v and k not in EXTRA_KEYS}
+            keyed = {k: v for k, v in row.items() if v and k not in EXTRA_KEYS + DIRECT_KEYS}
             if match["action"] == "update":
                 school = await db.schools.find_one({"school_id": match["school_id"]}, {"_id": 0})
                 if not all_access:
@@ -141,6 +143,9 @@ async def save_rows(request: Request):
                 res.update(school_id=r.get("school_id"), contact_id=r.get("contact_id"),
                            school_status="new" if match["action"] == "create" else "existing",
                            contact_status={"create": "new", "update": "existing"}.get(r.get("contact_action")))
+            if not res["error"] and res["school_id"] and row["landline"] and (
+                    all_access or match["action"] == "create" or row["school_id"]):
+                await db.schools.update_one({"school_id": res["school_id"]}, {"$set": {"landline": row["landline"]}})
             if not res["error"] and res["school_id"]:
                 try:      # pincode / city / state out of the address, official spellings
                     await dq.clean_one(db, res["school_id"])
@@ -208,7 +213,7 @@ async def existing_rows(request: Request, q: str = "", limit: int = 100, incompl
         base = {"school_id": s["school_id"], "school_name": s.get("school_name", ""),
                 "school_category": s.get("school_category", ""), "address": s.get("address", ""),
                 "city": s.get("city", ""), "state": s.get("state", ""),
-                "pincode": str(s.get("pincode") or ""), "school_phone": str(s.get("phone") or ""),
+                "pincode": str(s.get("pincode") or ""), "school_phone": str(s.get("phone") or ""), "landline": str(s.get("landline") or ""),
                 "school_email": s.get("email", ""),
                 "status": stage.get(s["school_id"], "") if stage.get(s["school_id"]) in STAGES else ""}
         people = by_school.get(s["school_id"]) or [None]

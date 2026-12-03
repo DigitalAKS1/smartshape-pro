@@ -26,11 +26,14 @@ async def incomplete_query(db) -> dict:
     """Mongo filter matching every incomplete (non-deleted) school."""
     with_contact = await db.contacts.distinct(
         "school_id", {"is_deleted": {"$ne": True}, "school_id": {"$nin": [None, ""]}})
-    return {"$or": [*[_blank(f) for f, _ in REQUIRED], {"school_id": {"$nin": with_contact}}]}
+    need = [_blank(f) for f, _ in REQUIRED if f != "phone"]
+    no_phone = {"$and": [_blank("phone"), _blank("landline")]}          # a landline counts as the school's phone
+    return {"$or": [*need, no_phone, {"school_id": {"$nin": with_contact}}]}
 
 
 def missing_fields(school: dict, has_contact: bool) -> list:
-    out = [label for f, label in REQUIRED if not str(school.get(f) or "").strip()]
+    out = [label for f, label in REQUIRED if not str(school.get(f) or "").strip()
+           and not (f == "phone" and str(school.get("landline") or "").strip())]
     if not has_contact:
         out.append("Contact person")
     return out
@@ -42,7 +45,7 @@ async def incomplete_schools(db, extra: dict = None, limit: int = 5000) -> list:
         "school_id", {"is_deleted": {"$ne": True}, "school_id": {"$nin": [None, ""]}}))
     q = {"is_deleted": {"$ne": True}, "school_id": {"$exists": True, "$nin": [None, ""]},
          "$and": [await incomplete_query(db), extra or {}]}
-    fields = {"_id": 0, "school_id": 1, "school_name": 1, "assigned_to": 1,
+    fields = {"_id": 0, "school_id": 1, "school_name": 1, "assigned_to": 1, "landline": 1,
               **{f: 1 for f, _ in REQUIRED}}
     out = []
     async for s in db.schools.find(q, fields).sort("school_name", 1).limit(limit):

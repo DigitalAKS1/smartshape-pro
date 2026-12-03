@@ -233,3 +233,19 @@ def test_check_rows_flags_existing_mobile_and_school(db, monkeypatch):
     assert out[0]["school"] is True and out[0]["contact"].startswith("Mr R @ Rose Valley")
     assert out[1] == {"contact": "", "school": False}            # same name, another city, new number
     assert out[2] == {"contact": "", "school": False} and out[3] == {"contact": "", "school": False}
+
+
+def test_landline_is_saved_and_counts_as_the_school_phone(db, monkeypatch):
+    import services.data_quality as dq
+    a = _save(ADMIN, [{"school_name": "Landline School", "city": "Agra", "state": "Uttar Pradesh", "address": "MG Road",
+                       "pincode": "282001", "landline": "0562-2345678", "name": "Mr L", "phone": "9000000055"}], monkeypatch)["results"][0]
+    s = _run(db.schools.find_one({"school_id": a["school_id"]}))
+    assert s["landline"] == "0562-2345678" and not s.get("phone")
+    assert dq.missing_fields(s, True) == []                                       # landline = reachable
+    assert "School Phone" in dq.missing_fields({**s, "landline": ""}, True)
+    assert a["school_id"] not in {x["school_id"] for x in _run(dq.incomplete_schools(db))}
+    async def _me(_r):
+        return ADMIN
+    monkeypatch.setattr(de, "get_current_user", _me)
+    row = _run(de.existing_rows(FakeRequest({}), q="Landline School", limit=5))["rows"][0]
+    assert row["landline"] == "0562-2345678"

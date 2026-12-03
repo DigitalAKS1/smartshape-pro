@@ -373,8 +373,9 @@ async def missing_entry(db, f):
 
     with_contact = set(await db.contacts.distinct("school_id", {"is_deleted": {"$ne": True}, "school_id": {"$nin": [None, ""]}}))
     req = (("address", "Address"), ("city", "City"), ("state", "State"), ("pincode", "Pincode"), ("phone", "School Phone"))
-    async for s in db.schools.find({"is_deleted": {"$ne": True}}, {"_id": 0, "school_id": 1, "school_name": 1, "assigned_to": 1, **{k: 1 for k, _ in req}}):
-        miss = [lab for k, lab in req if not str(s.get(k) or "").strip()]
+    async for s in db.schools.find({"is_deleted": {"$ne": True}}, {"_id": 0, "school_id": 1, "school_name": 1, "assigned_to": 1, "landline": 1, **{k: 1 for k, _ in req}}):
+        miss = [lab for k, lab in req if not str(s.get(k) or "").strip()
+                and not (k == "phone" and str(s.get("landline") or "").strip())]
         if s.get("school_id") not in with_contact:
             miss.append("Contact person")
         if miss:

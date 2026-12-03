@@ -17,7 +17,8 @@ const COLS = [
   { key: 'city', label: 'City', w: 110, eg: 'Delhi' },
   { key: 'state', label: 'State', w: 110, eg: 'Delhi' },
   { key: 'pincode', label: 'Pincode', w: 80, eg: '110001', check: v => /^\d{6}$/.test(v) || 'Pincode should be 6 digits' },
-  { key: 'school_phone', label: 'School Phone', w: 120, eg: '011-2345678' },
+  { key: 'school_phone', label: 'School Mobile', w: 130, eg: '9876543210', check: v => v.replace(/\D/g, '').length >= 10 || 'Mobile needs 10 digits (0 or +91 in front is fine)' },
+  { key: 'landline', label: 'Landline (STD)', w: 130, eg: '011-23456789', check: v => { const n = v.replace(/\D/g, '').length; return (n >= 8 && n <= 13) || 'Landline with STD code, e.g. 011-23456789'; } },
   { key: 'school_email', label: 'School Email', w: 170, eg: 'office@school.in', check: v => /^\S+@\S+\.\S+$/.test(v) || 'Email looks wrong' },
   { key: 'contact_id', label: 'Contact ID', auto: true, w: 150 },
   { key: 'name', label: 'Contact Name', w: 150, eg: 'Mrs. Rao' },
@@ -46,7 +47,7 @@ const blank = () => ({});
 const hasData = (r) => EDIT.some(k => String(r[k] || '').trim());
 
 // School-level cells: one school can sit on several rows (one per contact).
-const SCHOOL_CELLS = ['school_name', 'school_category', 'address', 'city', 'state', 'pincode', 'school_phone', 'school_email', 'status'];
+const SCHOOL_CELLS = ['school_name', 'school_category', 'address', 'city', 'state', 'pincode', 'school_phone', 'landline', 'school_email', 'status'];
 // Only what the user ADDED since load/save is sent, so re-saving a row never
 // copies a school's tags onto its contact (or the reverse).
 const newTags = (r) => { const had = splitTags(r._tags0).map(t => t.toLowerCase()); return splitTags(r.tags).filter(t => !had.includes(t.toLowerCase())).join(', '); };
@@ -426,7 +427,7 @@ export default function DataEntrySheet() {
           <thead className="sticky top-0 z-10">
             <tr>
               <th className="sticky left-0 z-20 bg-[var(--bg-card)] border border-[var(--border-color)]" />
-              <th colSpan={9} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-blue-100 text-blue-700">SCHOOL DETAILS</th>
+              <th colSpan={10} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-blue-100 text-blue-700">SCHOOL DETAILS</th>
               <th colSpan={5} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-purple-100 text-purple-700">CONTACT PERSON (optional)</th>
               <th colSpan={2} className="px-2 py-1 text-left text-xs font-bold tracking-wide border border-[var(--border-color)] bg-amber-100 text-amber-700">FOLLOW-UP (optional)</th>
               <th className="bg-[var(--bg-card)] border border-[var(--border-color)]" />
