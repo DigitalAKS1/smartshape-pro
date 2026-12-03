@@ -110,6 +110,15 @@ def to_xlsx(report: dict) -> bytes:
 PDF_MAX_ROWS = 400
 
 
+def _short(v) -> str:
+    """Indian short form for an axis: 1,50,000 → 1.5L, 2,50,00,000 → 2.5Cr."""
+    v = float(v)
+    for cut, unit in ((1e7, "Cr"), (1e5, "L"), (1e3, "k")):
+        if abs(v) >= cut:
+            return f"{v / cut:.1f}".rstrip("0").rstrip(".") + unit
+    return f"{v:.0f}"
+
+
 def _drawing(ch, title):
     from reportlab.graphics.charts.barcharts import VerticalBarChart
     from reportlab.graphics.charts.legends import Legend
@@ -141,6 +150,7 @@ def _drawing(ch, title):
     c.categoryAxis.labels.fontSize = 7
     c.valueAxis.labels.fontSize = 7
     c.valueAxis.valueMin = 0
+    c.valueAxis.labelTextFormat = _short        # 25000000 → 2.5Cr
     for i in range(len(series)):
         if ch["type"] == "line":
             c.lines[i].strokeColor = palette[i % len(palette)]
@@ -170,7 +180,9 @@ def to_pdf(report: dict, company_name: str = "") -> bytes:
     doc = SimpleDocTemplate(out, pagesize=landscape(A4), leftMargin=12 * mm, rightMargin=12 * mm,
                             topMargin=11 * mm, bottomMargin=11 * mm, title=report["title"])
     W = landscape(A4)[0] - 24 * mm
-    T = ParagraphStyle("t", fontName="Helvetica-Bold", fontSize=16, textColor=colors.HexColor("#" + NAVY))
+    T = ParagraphStyle("t", fontName="Helvetica-Bold", fontSize=16, leading=20, textColor=colors.HexColor("#" + NAVY))
+    K = ParagraphStyle("k", fontName="Helvetica", fontSize=7, leading=9, textColor=colors.HexColor("#666666"))
+    V = ParagraphStyle("v", fontName="Helvetica-Bold", fontSize=13, leading=16, textColor=colors.HexColor("#" + BRAND))
     S = ParagraphStyle("s", fontName="Helvetica", fontSize=8, textColor=colors.HexColor("#666666"), leading=11)
     C = ParagraphStyle("c", fontName="Helvetica", fontSize=7, leading=8.5)
     H = ParagraphStyle("h", fontName="Helvetica-Bold", fontSize=7, leading=8.5, textColor=colors.white, alignment=1)
@@ -179,8 +191,7 @@ def to_pdf(report: dict, company_name: str = "") -> bytes:
           Paragraph(_subtitle(report), S), Spacer(1, 6)]
     summ = report.get("summary") or []
     if summ:
-        t = Table([[Paragraph(f'<font size="7" color="#666666">{s["label"]}</font><br/>'
-                              f'<font size="12" color="#{BRAND}"><b>{_fmt(s["value"], s.get("type"))}</b></font>', C) for s in summ]],
+        t = Table([[[Paragraph(str(s["label"]), K), Paragraph(_fmt(s["value"], s.get("type")), V)] for s in summ]],
                   colWidths=[W / len(summ)] * len(summ))
         t.setStyle(TableStyle([("BOX", (0, 0), (-1, -1), 0.5, colors.HexColor("#DDDDDD")),
                                ("INNERGRID", (0, 0), (-1, -1), 0.5, colors.HexColor("#DDDDDD")),

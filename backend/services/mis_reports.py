@@ -74,6 +74,8 @@ async def _people(db) -> dict:
 
 
 def _who(email, people):
+    if email in ("system", "drip", "import"):
+        return "System (automatic)"
     return people.get(email) or (email or "Unassigned")
 
 
