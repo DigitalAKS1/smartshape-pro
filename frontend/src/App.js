@@ -111,6 +111,8 @@ const NotFound = lazyRoute(() => import('./pages/NotFound'));
 // Public page
 const CataloguePage = lazyRoute(() => import('./pages/CataloguePage'));
 const RequestQuote = lazyRoute(() => import('./pages/RequestQuote'));
+const ComplaintForm = lazyRoute(() => import('./pages/Complaint'));
+const ComplaintStatus = lazyRoute(() => import('./pages/Complaint').then(m => ({ default: m.ComplaintStatus })));
 const CatalogueShare = lazyRoute(() => import('./pages/CatalogueShare'));
 const CatalogueMaster = lazyRoute(() => import('./pages/admin/CatalogueMaster'));
 const QuotationRequests = lazyRoute(() => import('./pages/admin/QuotationRequests'));
@@ -218,6 +220,9 @@ function AppRouter() {
       <Route path="/register" element={<Register />} />
       <Route path="/catalogue/:token" element={<CataloguePage />} />
       <Route path="/request-quote" element={<RequestQuote />} />
+      <Route path="/complaint/status/:track" element={<ComplaintStatus />} />
+      <Route path="/complaint/:token" element={<ComplaintForm />} />
+      <Route path="/complaint" element={<ComplaintForm />} />
       <Route path="/c/:token" element={<CatalogueShare />} />
       <Route path="/f/:token" element={<PublicForm />} />
       <Route path="/my-quote/:token" element={<CustomerPortal />} />

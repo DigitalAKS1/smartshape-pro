@@ -738,6 +738,15 @@ export const service = {
   act: (id, data) => API.post(`/service/tickets/${id}/action`, data),
   schoolOrders: (schoolId) => API.get(`/service/school-orders/${schoolId}`),
   saveSettings: (data) => API.put('/service/settings', data),
+  links: (schoolId) => API.get('/service/links', { params: schoolId ? { school_id: schoolId } : {} }),
+  statusLink: (id) => API.get(`/service/tickets/${id}/status-link`),
+};
+
+// Customer complaint link — public, no login
+export const servicePublic = {
+  form: (token) => API.get('/public/complaint/form', { params: token ? { s: token } : {} }),
+  submit: (data) => API.post('/public/complaint', data),
+  status: (track) => API.get(`/public/complaint/status/${track}`),
 };
 
 export const dataEntry = {

@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertTriangle, LifeBuoy, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Truck, Wrench, X } from 'lucide-react';
+import { AlertTriangle, Copy, LifeBuoy, Link2, MessageCircle, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Truck, Wrench, X } from 'lucide-react';
 import AdminLayout from '../../components/layouts/AdminLayout';
 import SchoolPicker from '../../components/crm/SchoolPicker';
 import { dies as diesApi, schools as schoolsApi, service } from '../../lib/api';
@@ -18,6 +18,34 @@ const STATUS_TINT = {
 const PRIO_TINT = { high: 'text-red-600', medium: 'text-amber-600', low: 'text-slate-500' };
 const WARRANTY = { in: ['In warranty', 'text-emerald-600'], out: ['Out of warranty', 'text-red-600'], none: ['No warranty', 'text-slate-500'], unknown: ['Warranty unknown', 'text-amber-600'] };
 const VIEWS = [['open', 'Open'], ['overdue', 'Overdue'], ['returns', 'Returns pending'], ['all', 'All']];
+const copy = (text) => navigator.clipboard?.writeText(text).then(() => toast.success('Link copied'), () => toast.error('Could not copy'));
+const waLink = (text, phone) => {
+  const d = String(phone || '').replace(/\D/g, '');
+  const to = d.length === 10 ? `91${d}` : d.length >= 11 ? d.replace(/^0/, '91') : '';
+  return `https://wa.me/${to}?text=${encodeURIComponent(text)}`;
+};
+
+/** Staff: the customer complaint link — general, or made for one school (school already filled in). */
+function ShareLink({ onClose }) {
+  const [links, setLinks] = useState(null);
+  const [sid, setSid] = useState('');
+  useEffect(() => { service.links(sid).then(r => setLinks(r.data)).catch(e => toast.error(e?.response?.data?.detail || 'Could not make the link')); }, [sid]);
+  const url = links?.school || links?.general || '';
+  const msg = `Facing a problem with your SmartShape machine, die or product? Register it here and get a complaint number: ${url}`;
+  return (
+    <div className="fixed inset-0 z-50 bg-black/40 flex items-start justify-center p-4" onMouseDown={e => e.target === e.currentTarget && onClose()}>
+      <div className={`${card} w-full max-w-lg p-4 space-y-3 mt-16`} data-testid="service-share">
+        <div className="flex items-center gap-2"><Link2 className="h-5 w-5 text-[#e94560]" /><h2 className="font-semibold text-[var(--text-primary)] mr-auto">Complaint link for customers</h2>
+          <button type="button" onClick={onClose} className="text-[var(--text-muted)]"><X className="h-5 w-5" /></button></div>
+        <p className="text-xs text-[var(--text-muted)]">Customers open it on their phone — no login. They get a complaint number and a link to follow it; you see it here at once.</p>
+        <div><span className={lbl}>Make it for one school (optional — the school is then filled in for them)</span><SchoolPicker value={sid} onChange={(id) => setSid(id)} inputCls={inp} /></div>
+        <div className="flex gap-2"><input className={inp} readOnly value={url} onFocus={e => e.target.select()} data-testid="service-share-url" />
+          <button type="button" onClick={() => copy(url)} className="h-9 px-3 rounded-lg border border-[var(--border-color)] text-[var(--text-secondary)]"><Copy className="h-4 w-4" /></button></div>
+        <a href={waLink(msg)} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-emerald-600 text-white text-sm font-semibold"><MessageCircle className="h-4 w-4" /> Send on WhatsApp</a>
+      </div>
+    </div>
+  );
+}
 
 function NewTicket({ meta, products, schoolId, onClose, onSaved }) {
   const [f, setF] = useState({ school_id: schoolId || '', channel: 'phone', item_type: 'die', qty: 1, priority: 'medium', category: meta.categories[0], return_required: false });
@@ -132,6 +160,12 @@ function TicketPanel({ id, meta, products, onClose, onChanged }) {
           <span className="px-2 py-1 text-[var(--text-muted)]">Qty {t.qty} · {t.assigned_name ? `with ${t.assigned_name}` : 'not assigned'}</span>
         </div>
         <p className="text-sm text-[var(--text-primary)] whitespace-pre-line rounded-lg bg-[var(--bg-primary)] p-3">{t.description}</p>
+        <div className="flex flex-wrap items-center gap-2 text-xs">
+          <span className="text-[var(--text-muted)]">Customer can follow it here:</span>
+          <button type="button" className="underline text-[#e94560]" onClick={() => service.statusLink(id).then(r => copy(r.data.url))}>Copy status link</button>
+          <button type="button" className="underline text-emerald-600" onClick={() => service.statusLink(id).then(r => window.open(waLink(`Your complaint ${t.ticket_no} is registered. Follow it here: ${r.data.url}`, r.data.phone), '_blank'))}>Send on WhatsApp</button>
+          {t.source === 'public_link' && <span className="ml-auto px-2 py-0.5 rounded-full bg-blue-500/10 text-blue-600">Sent by the customer{t.school_id ? '' : ' — school not matched, check the name'}</span>}
+        </div>
 
         {can && (
           <div className="space-y-3">
@@ -232,6 +266,7 @@ export default function ServiceDesk() {
   const [products, setProducts] = useState([]);
   const [openId, setOpenId] = useState(params.get('ticket') || '');
   const [creating, setCreating] = useState(!!params.get('new'));
+  const [sharing, setSharing] = useState(false);
   const [loading, setLoading] = useState(false);
 
   useEffect(() => {
@@ -260,6 +295,7 @@ export default function ServiceDesk() {
             <p className="text-xs text-[var(--text-muted)]">Machine, die and product complaints — warranty, reply time, item coming back, repair, replacement and closing, in one place.</p>
           </div>
           <button type="button" onClick={load} className="h-9 px-3 rounded-lg border border-[var(--border-color)] text-[var(--text-secondary)]"><RefreshCw className={`h-4 w-4 ${loading ? 'animate-spin' : ''}`} /></button>
+          <button type="button" onClick={() => setSharing(true)} className="inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border border-[var(--border-color)] text-sm text-[var(--text-secondary)] hover:border-[#e94560]" data-testid="service-share-btn"><Link2 className="h-4 w-4" /> Customer link</button>
           {meta.can_write && <button type="button" onClick={() => setCreating(true)} className="inline-flex items-center gap-1.5 h-9 px-4 rounded-lg bg-[#e94560] text-white text-sm font-semibold" data-testid="service-new-btn"><Plus className="h-4 w-4" /> New complaint</button>}
         </div>
 
@@ -317,6 +353,7 @@ export default function ServiceDesk() {
 
       {creating && <NewTicket meta={meta} products={products} schoolId={params.get('school_id') || ''}
         onClose={() => { setCreating(false); setParams({}); }} onSaved={(t) => { setCreating(false); setParams({}); load(); setOpenId(t.ticket_id); }} />}
+      {sharing && <ShareLink onClose={() => setSharing(false)} />}
       {openId && <TicketPanel id={openId} meta={meta} products={products} onClose={() => setOpenId('')} onChanged={load} />}
     </AdminLayout>
   );

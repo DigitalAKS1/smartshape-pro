@@ -31,7 +31,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 
 CATEGORIES = ("Not working / defect", "Damaged in transit", "Wrong item received", "Item missing / short",
               "Poor cutting / quality", "Installation / training", "Spare part needed", "Other")
-CHANNELS = ("phone", "whatsapp", "email", "visit", "school_portal", "other")
+CHANNELS = ("phone", "whatsapp", "email", "visit", "web_link", "other")
 ITEM_TYPES = ("machine", "die", "product", "other")
 PRIORITIES = ("high", "medium", "low")
 STATUSES = ("open", "in_progress", "awaiting_customer", "awaiting_return", "in_repair", "resolved", "closed", "rejected")
@@ -284,7 +284,7 @@ async def create_ticket(request: Request):
         "return": {"required": ret_req, "status": "awaiting" if ret_req else "not_required", "courier": "", "tracking": "",
                    "received_at": None, "condition": "", "stock_action": ""},
         "replacement": {"sent": False, "die_id": "", "qty": 0, "courier": "", "tracking": "", "sent_at": None},
-        "resolution": {"type": "", "note": ""},
+        "resolution": {"type": "", "note": ""}, "track_token": uuid.uuid4().hex[:24],
         "timeline": [_event(user, "Complaint registered", b.get("description"))],
         "created_by": user.get("email"), "created_by_name": user.get("name", ""), "created_at": now, "updated_at": now, "closed_at": None,
     }
@@ -414,3 +414,205 @@ async def act(tid: str, request: Request):
     st["updated_at"] = _now()
     await db.service_tickets.update_one({"ticket_id": tid}, {"$set": st, "$push": {"timeline": ev}})
     return _view(await _get(tid, user))
+
+
+# ═════════════════════ customer link — no login, no school portal ═════════════════════
+# /complaint            anyone with the link (school typed by the customer)
+# /complaint/<token>    a link made for ONE school (the school is already filled in)
+# /complaint/status/<t> the customer follows their own complaint
+# A public submit never trusts what is typed: the school is linked only through a
+# school link or an exact name (+ city) match, notes and staff names are never
+# shown back, and submits are rate-limited per IP and capped per day.
+PUBLIC_DAILY_CAP = 100
+PUBLIC_ITEM_TYPES = ("machine", "die", "product", "other")
+CUSTOMER_STEP = {   # timeline action prefix → what the customer is told
+    "Complaint registered": "We received your complaint",
+    "Assigned to": "An engineer is looking into it",
+    "Status → in progress": "We are working on it",
+    "Status → awaiting customer": "We are waiting for a reply from you",
+    "Return requested": "Please send the item back to us",
+    "Item on its way back": "Your item is on its way to us",
+    "Returned item received": "We received your item",
+    "Inspected": "Your item has been inspected",
+    "Repaired": "Your item has been repaired",
+    "Replacement sent": "A replacement has been sent",
+    "Resolved": "Your complaint is resolved",
+    "Rejected": "Your complaint was closed — please call us for details",
+    "Closed": "Complaint closed",
+    "Reopened": "Your complaint was reopened",
+}
+STATUS_FOR_CUSTOMER = {"open": "Received", "in_progress": "Being worked on", "awaiting_customer": "Waiting for you",
+                       "awaiting_return": "Waiting for the item", "in_repair": "In repair", "resolved": "Resolved",
+                       "closed": "Closed", "rejected": "Closed"}
+
+
+def _base_url() -> str:
+    import os
+    return (os.environ.get("FRONTEND_URL") or "https://app.smartshape.in").rstrip("/")
+
+
+async def _school_by_token(token: str):
+    if not token or not re.fullmatch(r"[a-f0-9]{24}", token):
+        return None
+    return await db.schools.find_one({"complaint_token": token, "is_deleted": {"$ne": True}}, {"_id": 0})
+
+
+async def _ensure_track(t: dict) -> str:
+    tok = t.get("track_token")
+    if not tok:
+        tok = uuid.uuid4().hex[:24]
+        await db.service_tickets.update_one({"ticket_id": t["ticket_id"]}, {"$set": {"track_token": tok}})
+    return tok
+
+
+@router.get("/service/links")
+async def share_links(request: Request, school_id: str = ""):
+    """Staff: the general complaint link, and (optionally) one made for a school."""
+    user = await get_current_user(request)
+    if not _allowed(user):
+        raise HTTPException(403, "No access")
+    out = {"general": f"{_base_url()}/complaint"}
+    if school_id:
+        s = await db.schools.find_one({"school_id": school_id, "is_deleted": {"$ne": True}}, {"_id": 0, "complaint_token": 1, "school_name": 1})
+        if not s:
+            raise HTTPException(404, "School not found")
+        tok = s.get("complaint_token")
+        if not tok:
+            tok = uuid.uuid4().hex[:24]
+            await db.schools.update_one({"school_id": school_id}, {"$set": {"complaint_token": tok}})
+        out.update(school=f"{_base_url()}/complaint/{tok}", school_name=s.get("school_name", ""))
+    return out
+
+
+@router.get("/service/tickets/{tid}/status-link")
+async def status_link(tid: str, request: Request):
+    user = await get_current_user(request)
+    if not _allowed(user):
+        raise HTTPException(403, "No access")
+    t = await _get(tid, user)
+    return {"url": f"{_base_url()}/complaint/status/{await _ensure_track(t)}", "phone": t.get("contact_phone", "")}
+
+
+@router.get("/public/complaint/form")
+async def public_form(s: str = ""):
+    school = await _school_by_token(s)
+    company = await db.settings.find_one({"type": "company"}, {"_id": 0, "company_name": 1, "phone": 1, "email": 1}) or {}
+    return {"school_name": (school or {}).get("school_name", ""), "city": (school or {}).get("city", ""),
+            "school_locked": bool(school), "categories": CATEGORIES, "item_types": PUBLIC_ITEM_TYPES,
+            "company": {"name": company.get("company_name", ""), "phone": company.get("phone", ""), "email": company.get("email", "")}}
+
+
+@router.post("/public/complaint")
+async def public_submit(request: Request):
+    import routes.quotation_request_routes as qr
+    try:
+        b = await request.json()
+    except Exception:
+        b = None
+    if not isinstance(b, dict):
+        raise HTTPException(400, "Invalid request")
+    if qr._clean(b.get("website")):                                    # honeypot
+        return {"ok": True, "ticket_no": "SR-0", "track_url": ""}
+    if not qr._rate_ok(qr._client_ip(request)):
+        raise HTTPException(429, "Too many complaints from here — please try again in a few minutes")
+    today = datetime.now(timezone.utc).date().isoformat()
+    if await db.service_tickets.count_documents({"source": "public_link", "created_at": {"$gte": today}}) >= PUBLIC_DAILY_CAP:
+        raise HTTPException(429, "We are receiving many complaints today — please call us directly")
+    school = await _school_by_token(qr._clean(b.get("s"), 40))
+    f = {k: qr._clean(b.get(k), 200) for k in ("school_name", "city", "contact_name", "contact_phone", "contact_email",
+                                                "item_name", "serial_no", "order_ref")}
+    f["description"] = qr._clean_multiline(b.get("description"), 3000)
+    if not school and not f["school_name"]:
+        raise HTTPException(400, "School name is required")
+    if not f["contact_name"]:
+        raise HTTPException(400, "Your name is required")
+    digits = re.sub(r"\D", "", f["contact_phone"])
+    if not (10 <= len(digits) <= 13):
+        raise HTTPException(400, "Enter a mobile number we can call (10 digits)")
+    if f["contact_email"] and not qr._EMAIL_RE.match(f["contact_email"]):
+        raise HTTPException(400, "Enter a valid e-mail address, or leave it empty")
+    if len(f["description"]) < 10:
+        raise HTTPException(400, "Please describe the problem (a few words at least)")
+    if not school:                                                     # exact name (+ city) only — never a guess
+        import import_engine as ie
+        m = await ie.resolve_school(db, {"school_name": f["school_name"], "city": f["city"]})
+        if m.get("action") == "update" and m.get("school_id"):
+            school = await db.schools.find_one({"school_id": m["school_id"]}, {"_id": 0})
+    item_type = b.get("item_type") if b.get("item_type") in PUBLIC_ITEM_TYPES else "other"
+    category = b.get("category") if b.get("category") in CATEGORIES else "Other"
+    order = None
+    if school and f["order_ref"]:
+        order = await db.orders.find_one({"school_id": school["school_id"], "order_number": {"$regex": f"^{re.escape(f['order_ref'])}$", "$options": "i"}}, {"_id": 0})
+    now = _now()
+    priority = "high" if category in ("Not working / defect", "Damaged in transit") else "medium"
+    track = uuid.uuid4().hex[:24]
+    who = {"email": "customer", "name": f["contact_name"] or "Customer"}
+    t = {
+        "ticket_id": f"srv_{uuid.uuid4().hex[:12]}", "ticket_no": await _next_no(),
+        "school_id": (school or {}).get("school_id", ""), "school_name": (school or {}).get("school_name") or f["school_name"],
+        "school_owner": (school or {}).get("assigned_to", ""), "city": (school or {}).get("city") or f["city"],
+        "contact_name": f["contact_name"], "contact_phone": f["contact_phone"], "contact_email": f["contact_email"],
+        "channel": "web_link", "source": "public_link",
+        "order_id": (order or {}).get("order_id", ""), "order_number": (order or {}).get("order_number", "") or f["order_ref"],
+        "item_type": item_type, "die_id": "", "item_code": "", "item_name": f["item_name"], "serial_no": f["serial_no"],
+        "qty": max(1, min(500, int(b.get("qty") or 1))) if str(b.get("qty") or "1").isdigit() else 1,
+        "category": category, "description": f["description"], "priority": priority, "status": "open",
+        "assigned_to": (school or {}).get("assigned_to", ""), "assigned_name": (school or {}).get("assigned_name", ""),
+        "sla_due": _sla_due(priority, now), "warranty": warranty_for(order, item_type, await settings()),
+        "return": {"required": False, "status": "not_required", "courier": "", "tracking": "", "received_at": None, "condition": "", "stock_action": ""},
+        "replacement": {"sent": False, "die_id": "", "qty": 0, "courier": "", "tracking": "", "sent_at": None},
+        "resolution": {"type": "", "note": ""}, "track_token": track,
+        "timeline": [_event(who, "Complaint registered", "Sent by the customer through the complaint link")],
+        "created_by": "customer", "created_by_name": f["contact_name"], "created_at": now, "updated_at": now, "closed_at": None,
+    }
+    await db.service_tickets.insert_one(dict(t))
+    # tell the team: e-mail + the bell of the school's owner (else the admin)
+    import html as _h
+    e = _h.escape
+    link = f"{_base_url()}/service-desk?ticket={t['ticket_id']}"
+    body = (f"<div style='font-family:Arial,sans-serif;font-size:14px'><h2 style='color:#e94560'>New complaint {e(t['ticket_no'])}</h2>"
+            f"<p><b>School:</b> {e(t['school_name'])}{(', ' + e(t['city'])) if t['city'] else ''}"
+            f"{'' if school else ' <i>(not matched to a school in the CRM — check the name)</i>'}<br>"
+            f"<b>Contact:</b> {e(t['contact_name'])} · {e(t['contact_phone'])}{(' · ' + e(t['contact_email'])) if t['contact_email'] else ''}<br>"
+            f"<b>Item:</b> {e(item_type.title())} {e(t['item_name'])}{(' · S/N ' + e(t['serial_no'])) if t['serial_no'] else ''}"
+            f"{(' · Order ' + e(t['order_number'])) if t['order_number'] else ''}<br><b>Problem:</b> {e(category)} · {priority} priority</p>"
+            f"<p style='white-space:pre-line'>{e(t['description'])}</p><p><a href='{link}' style='color:#e94560'>Open in SmartShape → Complaints &amp; Returns</a></p></div>")
+    try:
+        for to in await qr._recipients():
+            await qr._send_email(to, f"Complaint {t['ticket_no']}: {t['school_name']} — {category}", body)
+    except Exception:
+        pass
+    try:
+        from notify import notify_user
+        target = t["school_owner"] or ((await db.users.find_one({"role": "admin"}, {"_id": 0, "email": 1})) or {}).get("email")
+        if target:
+            await notify_user(target, type="service_ticket", title=f"New complaint {t['ticket_no']} — {t['school_name']}",
+                              body=f"{category}: {t['description'][:140]}", ref_type="service_ticket", ref_id=t["ticket_id"],
+                              from_name=t["contact_name"])
+    except Exception:
+        pass
+    return {"ok": True, "ticket_no": t["ticket_no"], "track_url": f"{_base_url()}/complaint/status/{track}"}
+
+
+@router.get("/public/complaint/status/{track}")
+async def public_status(track: str):
+    if not re.fullmatch(r"[a-f0-9]{24}", track or ""):
+        raise HTTPException(404, "Not found")
+    t = await db.service_tickets.find_one({"track_token": track}, {"_id": 0})
+    if not t:
+        raise HTTPException(404, "Not found")
+    steps = []
+    for ev in t.get("timeline") or []:
+        a = str(ev.get("action") or "")
+        label = next((v for k, v in CUSTOMER_STEP.items() if a.startswith(k)), None)
+        if label and (not steps or steps[-1]["label"] != label):
+            steps.append({"label": label, "at": str(ev.get("at") or "")[:10]})
+    rep, ret = t.get("replacement") or {}, t.get("return") or {}
+    company = await db.settings.find_one({"type": "company"}, {"_id": 0, "company_name": 1, "phone": 1, "email": 1}) or {}
+    return {"ticket_no": t["ticket_no"], "school_name": t.get("school_name", ""), "category": t.get("category", ""),
+            "item": " ".join(x for x in (t.get("item_type", "").title(), t.get("item_code"), t.get("item_name")) if x),
+            "registered": str(t.get("created_at") or "")[:10], "status": STATUS_FOR_CUSTOMER.get(t.get("status"), "Received"),
+            "done": t.get("status") in CLOSED, "steps": steps,
+            "send_back": bool(ret.get("required") and ret.get("status") == "awaiting"),
+            "replacement": {"courier": rep.get("courier", ""), "tracking": rep.get("tracking", ""), "sent": str(rep.get("sent_at") or "")[:10]} if rep.get("sent") else None,
+            "company": {"name": company.get("company_name", ""), "phone": company.get("phone", ""), "email": company.get("email", "")}}

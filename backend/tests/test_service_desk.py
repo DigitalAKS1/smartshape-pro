@@ -155,3 +155,66 @@ def test_scope_and_access(db, monkeypatch):
     _as(ADMIN, monkeypatch)
     s = _run(sv.summary(Req()))
     assert s["open"] == 1 and s["overdue"] == 0
+
+
+
+# ───────────── customer link ─────────────
+class PubReq(Req):
+    def __init__(self, body=None, ip="1.2.3.4"):
+        super().__init__(body)
+        self.headers = {}
+        self.client = type("C", (), {"host": ip})()
+
+
+def _pub(monkeypatch, sent, **kw):
+    import routes.quotation_request_routes as qr
+    monkeypatch.setattr(qr, "db", sv.db)
+
+    async def _mail(to, subject, html):
+        sent.append((to, subject))
+        return True
+    monkeypatch.setattr(qr, "_send_email", _mail)
+    qr._RATE.clear()
+    if not _run(sv.db.settings.find_one({"type": "email"})):
+        _run(sv.db.settings.insert_one({"type": "email", "sender_email": "team@x.in", "gmail_app_password": "p"}))
+    body = {"school_name": "DPS", "city": "Noida", "contact_name": "Mr Shah", "contact_phone": "+91 98765 43210",
+            "item_type": "machine", "item_name": "Big machine", "serial_no": "SN-1", "order_ref": "ord-1",
+            "category": "Not working / defect", "description": "Motor does not start since Monday", **kw}
+    return _run(sv.public_submit(PubReq(body)))
+
+
+def test_public_link_creates_a_matched_ticket_and_status_page(db, monkeypatch):
+    sent = []
+    out = _pub(monkeypatch, sent)
+    assert out["ok"] and out["ticket_no"].startswith("SR-") and "/complaint/status/" in out["track_url"]
+    t = _run(db.service_tickets.find_one({"ticket_no": out["ticket_no"]}))
+    assert (t["school_id"], t["order_id"], t["priority"], t["channel"]) == ("s1", "o1", "high", "web_link")
+    assert t["warranty"]["status"] == "in" and t["assigned_to"] == "rep@x.in" and sent
+    track = out["track_url"].rsplit("/", 1)[1]
+    st = _run(sv.public_status(track))
+    assert st["status"] == "Received" and st["steps"][0]["label"] == "We received your complaint"
+    # staff steps show as customer words, never staff notes
+    _as(ADMIN, monkeypatch)
+    _run(sv.act(t["ticket_id"], Req({"action": "note", "note": "INTERNAL: customer was rude"})))
+    _run(sv.act(t["ticket_id"], Req({"action": "return", "return_status": "awaiting"})))
+    st = _run(sv.public_status(track))
+    assert st["send_back"] is True and "INTERNAL" not in str(st) and st["steps"][-1]["label"] == "Please send the item back to us"
+
+
+def test_public_link_validation_school_token_and_honeypot(db, monkeypatch):
+    sent = []
+    with pytest.raises(HTTPException):
+        _pub(monkeypatch, sent, contact_phone="123")
+    with pytest.raises(HTTPException):
+        _pub(monkeypatch, sent, description="bad")
+    assert _pub(monkeypatch, sent, website="spam")["ticket_no"] == "SR-0"
+    unknown = _pub(monkeypatch, sent, school_name="Some New School", city="")
+    assert _run(db.service_tickets.find_one({"ticket_no": unknown["ticket_no"]}))["school_id"] == ""
+    _as(ADMIN, monkeypatch)
+    links = _run(sv.share_links(Req(), school_id="s1"))
+    tok = links["school"].rsplit("/", 1)[1]
+    assert _run(sv.public_form(tok))["school_name"] == "DPS" and _run(sv.public_form("nope"))["school_locked"] is False
+    via = _pub(monkeypatch, sent, s=tok, school_name="")
+    assert _run(db.service_tickets.find_one({"ticket_no": via["ticket_no"]}))["school_id"] == "s1"
+    with pytest.raises(HTTPException):
+        _run(sv.public_status("0" * 24))
