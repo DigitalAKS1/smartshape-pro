@@ -1,10 +1,10 @@
 import React, { useEffect, useMemo, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { LayoutGrid, Search, X, Star, Eye, EyeOff, ArrowUp, ArrowDown, RotateCcw, Check, SlidersHorizontal } from 'lucide-react';
+import { LayoutGrid, Search, X, Star, Eye, EyeOff, ArrowUp, ArrowDown, ArrowLeft, ArrowRight, RotateCcw, Check, SlidersHorizontal, Building2 } from 'lucide-react';
 import { buildSidebarGroups, toneFor } from '../components/layouts/AdminNavItems';
 import { useAuth } from '../contexts/AuthContext';
-import { loadMenuPrefs, saveMenuPrefs, resetMenuPrefs, orderGroups, sectionKey, useMenuPrefsVersion } from '../lib/menuPrefs';
+import { loadMenuPrefs, saveMenuPrefs, resetMenuPrefs, orderGroups, sectionKey, useMenuPrefsVersion, loadMyQuickMenu, saveMyQuickMenu, QUICK_MAX } from '../lib/menuPrefs';
 
 
 const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
@@ -36,6 +36,19 @@ export default function MenuWidgets() {
   const tone = (g) => toneFor(g.label);
 
   const update = (next) => saveMenuPrefs(next).catch(() => toast.error('Could not save the menu — please try again'));
+  // Everyone's own Quick menu — the star on every screen
+  const mine = loadMyQuickMenu();
+  const saveMine = (list) => saveMyQuickMenu(list).catch(() => toast.error('Could not save your Quick menu — please try again'));
+  const toggleMine = (path) => {
+    if (!mine.includes(path) && mine.length >= QUICK_MAX) { toast.error(`Your Quick menu holds ${QUICK_MAX} screens — remove one first`); return; }
+    saveMine(toggleIn(mine, path));
+  };
+  const moveMine = (path, d) => {
+    const list = [...mine]; const i = list.indexOf(path); const j = i + d;
+    if (i < 0 || j < 0 || j >= list.length) return;
+    [list[i], list[j]] = [list[j], list[i]];
+    saveMine(list);
+  };
 
   const move = (key, d) => {
     const order = groups.map(sectionKey);
@@ -52,6 +65,7 @@ export default function MenuWidgets() {
 
   const byPath = new Map(allGroups.flatMap((g) => g.items.map((it) => [it.path, { it, g }])));
   const pinned = prefs.pinned.map((p) => byPath.get(p)).filter(Boolean);
+  const minePinned = mine.map((p) => byPath.get(p)).filter(Boolean);
 
   const card = 'bg-[var(--bg-card)] border border-[var(--border-color)] rounded-xl';
   const iconBtn = 'h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-color)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-40';
@@ -80,8 +94,8 @@ export default function MenuWidgets() {
             </h1>
             <p className="mt-1 text-sm text-[var(--text-secondary)]">
               {isAdmin
-                ? 'Every section of the menu in one place. What you arrange here is the menu for everyone.'
-                : 'Every section of your menu in one place. The menu layout is set by your admin.'}
+                ? 'Every section of the menu in one place. Star screens for your own Quick menu; Arrange menu sets the menu for everyone.'
+                : 'Every section of your menu in one place. Star the screens you use most — they become your own Quick menu.'}
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -105,10 +119,46 @@ export default function MenuWidgets() {
           </div>
         </div>
 
+        {/* My quick menu — every person arranges their own */}
+        <section className={`${card} p-4`} aria-label="My quick menu" data-testid="my-quick-menu">
+          <div className="flex flex-wrap items-center gap-2 mb-3">
+            <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mr-auto">My quick menu — top of your sidebar, on every device</div>
+            {minePinned.length > 0 && (
+              <button type="button" onClick={() => { if (window.confirm('Clear your Quick menu? The company Quick menu will show instead.')) saveMine([]); }}
+                className="text-xs text-[var(--text-muted)] hover:text-[#e94560]">Clear mine</button>
+            )}
+          </div>
+          {minePinned.length === 0 ? (
+            <p className="text-sm text-[var(--text-secondary)]">
+              Tap the <Star className="inline h-3.5 w-3.5 -mt-0.5 fill-[#E9A23B] text-[#E9A23B]" /> next to any screen below to make your own Quick menu (up to {QUICK_MAX}).
+              {pinned.length > 0 ? ' Until then you see the company Quick menu.' : ''}
+            </p>
+          ) : (
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
+              {minePinned.map(({ it, g }, i) => {
+                const t = tone(g); const Icon = it.icon;
+                return (
+                  <div key={it.path} className={`nav-item ${t} relative flex flex-col gap-2 p-3 rounded-lg bg-[var(--bg-hover)] text-[var(--text-primary)]`}>
+                    <Link to={it.path} className="flex flex-col gap-2">
+                      <span className="h-8 w-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--tone-bg)', color: 'var(--tone)' }}>{Icon && <Icon className="h-4 w-4" />}</span>
+                      <span className="text-[13px] font-semibold leading-tight">{it.label}</span>
+                    </Link>
+                    <div className="flex items-center gap-1">
+                      <button type="button" aria-label={`Move ${it.label} earlier`} disabled={i === 0} onClick={() => moveMine(it.path, -1)} className="h-6 w-6 rounded border border-[var(--border-color)] inline-flex items-center justify-center text-[var(--text-muted)] disabled:opacity-30"><ArrowLeft className="h-3 w-3" /></button>
+                      <button type="button" aria-label={`Move ${it.label} later`} disabled={i === minePinned.length - 1} onClick={() => moveMine(it.path, 1)} className="h-6 w-6 rounded border border-[var(--border-color)] inline-flex items-center justify-center text-[var(--text-muted)] disabled:opacity-30"><ArrowRight className="h-3 w-3" /></button>
+                      <button type="button" aria-label={`Remove ${it.label}`} onClick={() => toggleMine(it.path)} className="ml-auto h-6 w-6 inline-flex items-center justify-center text-[var(--text-muted)] hover:text-[#e94560]"><X className="h-3.5 w-3.5" /></button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </section>
+
         <section className={`${card} p-4`} aria-label="Pinned">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-3">Quick menu — shown at the top of everyone's sidebar</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-3 flex items-center gap-1.5"><Building2 className="h-3.5 w-3.5" /> Company quick menu — for anyone who has not made their own</div>
           {pinned.length === 0 ? (
-            <p className="text-sm text-[var(--text-secondary)]">{isAdmin ? <>Tap the <Star className="inline h-3.5 w-3.5 -mt-0.5" /> next to any screen below to add it to the Quick menu (up to 12).</> : 'Your admin has not set a Quick menu yet.'}</p>
+            <p className="text-sm text-[var(--text-secondary)]">{isAdmin ? <>In <b>Arrange menu</b>, tap the <Building2 className="inline h-3.5 w-3.5 -mt-0.5" /> next to a screen to add it to the company Quick menu (up to 12).</> : 'Your admin has not set a company Quick menu.'}</p>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               {pinned.map(({ it, g }) => {
@@ -126,7 +176,7 @@ export default function MenuWidgets() {
 
         {arranging && (
           <div className="px-4 py-3 rounded-lg text-[13px] border border-[#F2D49B] bg-[#FFF6E5] text-[#7A5410]">
-            Arranging: arrows move a section, the switch shows or hides it in the sidebar, the eye hides a single screen. Changes save at once and apply to everyone's sidebar. Hiding only tidies the menu — who can open a screen is still set in User Management.
+            Arranging: arrows move a section, the switch shows or hides it in the sidebar, the eye hides a single screen, the building icon adds a screen to the company Quick menu. Changes save at once and apply to everyone's sidebar. Hiding only tidies the menu — who can open a screen is still set in User Management.
           </div>
         )}
 
@@ -163,14 +213,20 @@ export default function MenuWidgets() {
                           <span className="truncate">{it.label}</span>
                         </Link>
                         {arranging ? (
-                          <button type="button" aria-label={itemOn ? `Hide ${it.label} from sidebar` : `Show ${it.label} in sidebar`} title={itemOn ? 'Hide from sidebar' : 'Show in sidebar'}
-                            onClick={() => update({ ...prefs, hiddenItems: toggleIn(prefs.hiddenItems, it.path) })} className="px-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
-                            {itemOn ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
-                          </button>
-                        ) : isAdmin && (
-                          <button type="button" aria-label={isPinned ? `Remove ${it.label} from Quick menu` : `Add ${it.label} to Quick menu`} title={isPinned ? 'Remove from Quick menu' : 'Add to Quick menu'}
-                            onClick={() => (!isPinned && prefs.pinned.length >= 12 ? toast.error('The Quick menu holds 12 screens — remove one first') : update({ ...prefs, pinned: toggleIn(prefs.pinned, it.path) }))} className="px-2">
-                            <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-[#E9A23B] text-[#E9A23B]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`} />
+                          <>
+                            <button type="button" aria-label={isPinned ? `Remove ${it.label} from the company Quick menu` : `Add ${it.label} to the company Quick menu`} title={isPinned ? 'In the company Quick menu' : 'Add to the company Quick menu'}
+                              onClick={() => (!isPinned && prefs.pinned.length >= 12 ? toast.error('The company Quick menu holds 12 screens — remove one first') : update({ ...prefs, pinned: toggleIn(prefs.pinned, it.path) }))} className="px-1.5">
+                              <Building2 className={`h-3.5 w-3.5 ${isPinned ? 'text-[#2563eb]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`} />
+                            </button>
+                            <button type="button" aria-label={itemOn ? `Hide ${it.label} from sidebar` : `Show ${it.label} in sidebar`} title={itemOn ? 'Hide from sidebar' : 'Show in sidebar'}
+                              onClick={() => update({ ...prefs, hiddenItems: toggleIn(prefs.hiddenItems, it.path) })} className="px-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
+                              {itemOn ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
+                            </button>
+                          </>
+                        ) : (
+                          <button type="button" aria-label={mine.includes(it.path) ? `Remove ${it.label} from my Quick menu` : `Add ${it.label} to my Quick menu`} title={mine.includes(it.path) ? 'In my Quick menu' : 'Add to my Quick menu'}
+                            onClick={() => toggleMine(it.path)} className="px-2" data-testid={`star-${it.path}`}>
+                            <Star className={`h-3.5 w-3.5 ${mine.includes(it.path) ? 'fill-[#E9A23B] text-[#E9A23B]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`} />
                           </button>
                         )}
                       </li>

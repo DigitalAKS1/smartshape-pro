@@ -283,6 +283,32 @@ async def get_menu_layout(request: Request):
             "updated_at": doc.get("updated_at"), "updated_by": doc.get("updated_by")}
 
 
+MY_QUICK_MAX = 12
+
+
+@router.get("/settings/my-quick-menu")
+async def get_my_quick_menu(request: Request):
+    """The signed-in person's own Quick menu (screen paths, in their order)."""
+    user = await get_current_user(request)
+    doc = await db.user_prefs.find_one({"email": user.get("email")}, {"_id": 0, "quick_menu": 1}) or {}
+    return {"pinned": _clean_menu_list(doc.get("quick_menu"))[:MY_QUICK_MAX]}
+
+
+@router.put("/settings/my-quick-menu")
+async def save_my_quick_menu(request: Request):
+    """Anyone may arrange their OWN Quick menu. It only lists screens — what a
+    person can open is still decided by their access rights."""
+    user = await get_current_user(request)
+    body = await request.json()
+    pinned = [p for p in _clean_menu_list((body or {}).get("pinned")) if p.startswith("/")]
+    if len(pinned) > MY_QUICK_MAX:
+        raise HTTPException(status_code=400, detail=f"Your Quick menu holds {MY_QUICK_MAX} screens")
+    await db.user_prefs.update_one({"email": user.get("email")},
+                                   {"$set": {"quick_menu": pinned, "updated_at": datetime.now(timezone.utc).isoformat()}},
+                                   upsert=True)
+    return {"pinned": pinned}
+
+
 @router.put("/settings/menu-layout")
 async def save_menu_layout(request: Request):
     user = await get_current_user(request)

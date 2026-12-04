@@ -8,7 +8,7 @@ import AppShellNav from './AppShellNav';
 import AppShellNotifDrawer from './AppShellNotifDrawer';
 import AdminSidebar from './AdminSidebar';
 import { buildSidebarGroups } from './AdminNavItems';
-import { applyMenuPrefs, loadMenuPrefs } from '../../lib/menuPrefs';
+import { applyMenuPrefs, loadMyQuickMenu, loadMenuPrefs, useMenuPrefsVersion } from '../../lib/menuPrefs';
 import { useAuth } from '../../contexts/AuthContext';
 import { notificationsApi, pushApi, waInbox } from '../../lib/api';
 
@@ -30,6 +30,7 @@ const isStandalone = typeof window !== 'undefined' && !!window.navigator.standal
  */
 export default function AppShell({ children }) {
   const { user, logout } = useAuth();
+  useMenuPrefsVersion();      // re-draw when the menu layout or my Quick menu changes
   const nav = useNavigate();
 
   const [isMobile, setIsMobile] = useState(false);
@@ -192,7 +193,7 @@ export default function AppShell({ children }) {
   }
 
   const isSalesUser = user?.role === 'sales';
-  const sidebarGroups = applyMenuPrefs(buildSidebarGroups(user), loadMenuPrefs());
+  const sidebarGroups = applyMenuPrefs(buildSidebarGroups(user), loadMenuPrefs(), loadMyQuickMenu());
   const initials = (user?.name || 'U').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
   const handleMenuLogout = async () => { await logout(); nav('/login'); };
 

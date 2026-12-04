@@ -9,6 +9,11 @@ const EVT = 'ss-menu-prefs';
 const CACHE = 'ss_menu_layout';
 const EMPTY = { order: [], hiddenSections: [], hiddenItems: [], pinned: [] };
 export const QUICK_MENU_LABEL = 'Quick menu';
+export const MY_QUICK_MENU_LABEL = 'My quick menu';
+export const QUICK_MAX = 12;
+// Each person's own Quick menu (server: /settings/my-quick-menu). When it is
+// empty the company Quick menu above is shown instead.
+const MINE_CACHE = 'ss_my_quick_menu';
 
 const clean = (d) => ({ order: d?.order || [], hiddenSections: d?.hiddenSections || [], hiddenItems: d?.hiddenItems || [], pinned: d?.pinned || [] });
 
@@ -16,6 +21,33 @@ let current = (() => {
   try { return clean(JSON.parse(localStorage.getItem(CACHE)) || EMPTY); } catch { return { ...EMPTY }; }
 })();
 let fetched = null;
+let mine = (() => {
+  try { const v = JSON.parse(localStorage.getItem(MINE_CACHE)); return Array.isArray(v) ? v : []; } catch { return []; }
+})();
+let mineFetched = null;
+const publishMine = (list) => {
+  mine = Array.isArray(list) ? list : [];
+  try { localStorage.setItem(MINE_CACHE, JSON.stringify(mine)); } catch { /* ignore */ }
+  window.dispatchEvent(new Event(EVT));
+};
+export const loadMyQuickMenu = () => mine;
+
+/** Fetch this person's own Quick menu once per page load (again with force). */
+export function refreshMyQuickMenu(force = false) {
+  if (!mineFetched || force) {
+    mineFetched = settingsApi.getMyQuickMenu().then((r) => publishMine(r.data?.pinned)).catch(() => {});
+  }
+  return mineFetched;
+}
+
+/** Anyone — saves their own Quick menu. Rolls back if the server refuses. */
+export async function saveMyQuickMenu(list) {
+  const before = mine;
+  publishMine(list);
+  try { const r = await settingsApi.saveMyQuickMenu({ pinned: list }); publishMine(r.data?.pinned); }
+  catch (e) { publishMine(before); throw e; }
+}
+
 
 const publish = (next) => {
   current = clean(next);
@@ -58,14 +90,16 @@ export function orderGroups(groups, prefs) {
  * The sidebar as the company arranged it: Quick menu first (only screens this
  * user may open), then ordered sections with hidden sections/screens removed.
  */
-export function applyMenuPrefs(groups, prefs) {
+export function applyMenuPrefs(groups, prefs, own = []) {
   const byPath = new Map(groups.flatMap((g) => g.items.map((it) => [it.path, it])));
-  const quick = prefs.pinned.map((p) => byPath.get(p)).filter(Boolean);
+  const ownQuick = (own || []).map((p) => byPath.get(p)).filter(Boolean);
+  const quick = ownQuick.length ? ownQuick : prefs.pinned.map((p) => byPath.get(p)).filter(Boolean);
+  const label = ownQuick.length ? MY_QUICK_MENU_LABEL : QUICK_MENU_LABEL;
   const rest = orderGroups(groups, prefs)
     .filter((g) => !prefs.hiddenSections.includes(sectionKey(g)))
     .map((g) => ({ ...g, items: g.items.filter((it) => !prefs.hiddenItems.includes(it.path)) }))
     .filter((g) => g.items.length);
-  return quick.length ? [{ label: QUICK_MENU_LABEL, items: quick.map((it) => ({ ...it })) }, ...rest] : rest;
+  return quick.length ? [{ label, items: quick.map((it) => ({ ...it })) }, ...rest] : rest;
 }
 
 /** Re-render when the layout changes (this tab, another tab, or the server). */
@@ -75,6 +109,7 @@ export function useMenuPrefsVersion() {
     const bump = () => setV((x) => x + 1);
     window.addEventListener(EVT, bump);
     refreshMenuPrefs();
+    refreshMyQuickMenu();
     return () => window.removeEventListener(EVT, bump);
   }, []);
   return v;

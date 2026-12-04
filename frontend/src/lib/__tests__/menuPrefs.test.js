@@ -34,3 +34,18 @@ test('save goes to the server and rolls back when refused', async () => {
   await expect(saveMenuPrefs(P({ pinned: ['/calls'] }))).rejects.toThrow();
   expect(loadMenuPrefs().pinned).toEqual(['/leads']);
 });
+
+
+test('a person\'s own Quick menu replaces the company one, in their order', () => {
+  const groups = [
+    { label: null, items: [{ path: '/dashboard', label: 'Dashboard' }] },
+    { label: 'CRM', items: [{ path: '/leads', label: 'Leads' }, { path: '/calls', label: 'Calls' }] },
+  ];
+  const company = { order: [], hiddenSections: [], hiddenItems: [], pinned: ['/dashboard'] };
+  const mineOut = applyMenuPrefs(groups, company, ['/calls', '/nope', '/leads']);
+  expect(mineOut[0].label).toBe('My quick menu');
+  expect(mineOut[0].items.map((i) => i.path)).toEqual(['/calls', '/leads']);
+  const fallback = applyMenuPrefs(groups, company, []);
+  expect(fallback[0].label).toBe(QUICK_MENU_LABEL);
+  expect(fallback[0].items.map((i) => i.path)).toEqual(['/dashboard']);
+});
