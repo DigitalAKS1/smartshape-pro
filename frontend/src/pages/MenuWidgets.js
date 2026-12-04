@@ -182,7 +182,7 @@ export default function MenuWidgets() {
 
         {needle && shown.length === 0 && <p className="text-sm text-[var(--text-secondary)]">No screen matches “{q}”.</p>}
 
-        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
+        <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4 items-start">
           {shown.map((g, gi) => {
             const key = sectionKey(g); const t = tone(g);
             const sectionOn = !prefs.hiddenSections.includes(key);
