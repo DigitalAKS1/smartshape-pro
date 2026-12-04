@@ -24,6 +24,7 @@ IST = timezone(timedelta(hours=5, minutes=30))
 KINDS = ("daily", "weekly", "monthly")
 DEFAULT = {
     "recipients": [],
+    "cc": [],                       # copied on every mail (Cc header)
     "reports": ["business_summary", "agent_performance", "sales_report", "missing_entry"],   # legacy: one list for all
     # A daily mail should be short; the long lists belong in the weekly / monthly review.
     "daily": {"enabled": False, "time": "09:00", "reports": ["agent_performance", "sales_report", "call_report"]},
@@ -86,11 +87,13 @@ def reports_for(cfg: dict, kind: str) -> list:
 def clean(body: dict) -> dict:
     """Validated settings from a request body (raises ValueError with a readable reason)."""
     rec = [str(x).strip() for x in (body.get("recipients") or []) if str(x).strip()]
-    bad = [x for x in rec if not EMAIL_RE.match(x)]
+    cc = [str(x).strip() for x in (body.get("cc") or []) if str(x).strip()]
+    bad = [x for x in rec + cc if not EMAIL_RE.match(x)]
     if bad:
         raise ValueError(f"Not an e-mail address: {', '.join(bad)}")
     reports = [k for k in (body.get("reports") or []) if k in mr.REPORTS] or DEFAULT["reports"]
-    out = {"recipients": list(dict.fromkeys(rec))[:20], "reports": reports[:8]}
+    rec = list(dict.fromkeys(rec))[:20]
+    out = {"recipients": rec, "cc": [x for x in dict.fromkeys(cc) if x not in rec][:20], "reports": reports[:8]}
     for k in KINDS:
         c = body.get(k) or {}
         t = str(c.get("time") or DEFAULT[k]["time"])
@@ -142,9 +145,11 @@ async def build(db, kind: str, cfg: dict, today: date = None) -> dict:
             "files": files, "marker": marker, "label": label, "period": [d1, d2]}
 
 
-def _smtp(sender, password, sender_name, to: list, subject, html, files):
+def _smtp(sender, password, sender_name, to: list, subject, html, files, cc: list = ()):
     msg = MIMEMultipart()
     msg["From"], msg["To"], msg["Subject"] = f"{sender_name} <{sender}>", ", ".join(to), subject
+    if cc:
+        msg["Cc"] = ", ".join(cc)
     msg.attach(MIMEText(html, "html", "utf-8"))
     for name, sub, data in files:
         part = MIMEBase("application", sub)
@@ -154,15 +159,16 @@ def _smtp(sender, password, sender_name, to: list, subject, html, files):
         msg.attach(part)
     with smtplib.SMTP_SSL("smtp.gmail.com", 465, timeout=45) as smtp:
         smtp.login(sender, password)
-        smtp.sendmail(sender, to, msg.as_string())
+        smtp.sendmail(sender, list(to) + list(cc), msg.as_string())
 
 
 async def send(db, kind: str, by: str = "schedule", today: date = None, sender=_smtp) -> dict:
     """Build and e-mail one run; always writes a line to mis_report_runs."""
     cfg = await load(db)
     to = cfg.get("recipients") or []
+    cc = [x for x in (cfg.get("cc") or []) if x not in to]
     now = datetime.now(IST)
-    log = {"kind": kind, "by": by, "at": now.isoformat(), "recipients": to}
+    log = {"kind": kind, "by": by, "at": now.isoformat(), "recipients": to, "cc": cc}
     try:
         if not to:
             raise ValueError("Add at least one recipient first")
@@ -171,7 +177,8 @@ async def send(db, kind: str, by: str = "schedule", today: date = None, sender=_
             raise ValueError("E-mail sending is not set up (App Settings → Email)")
         pack = await build(db, kind, cfg, today)
         await asyncio.to_thread(sender, email["sender_email"], email["gmail_app_password"],
-                                email.get("sender_name", "SmartShape"), to, pack["subject"], pack["html"], pack["files"])
+                                email.get("sender_name", "SmartShape"), to, pack["subject"], pack["html"], pack["files"],
+                                **({"cc": cc} if cc else {}))
         log.update(ok=True, subject=pack["subject"], files=[f[0] for f in pack["files"]], period=pack["period"])
         if by == "schedule":
             await db.settings.update_one({"type": "mis_schedule"}, {"$set": {f"last_sent.{kind}": pack["marker"]}}, upsert=True)

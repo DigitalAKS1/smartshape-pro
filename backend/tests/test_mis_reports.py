@@ -207,8 +207,8 @@ def test_summary_compares_with_previous_period_and_send_builds_attachments(db):
     assert row["Calls logged"]["previous"] == 0 and row["Calls logged"]["trend"].startswith("▲")
     sent = {}
 
-    def fake(sender, pw, name, to, subject, html, files):
-        sent.update(to=to, subject=subject, html=html, files=files)
+    def fake(sender, pw, name, to, subject, html, files, cc=()):
+        sent.update(to=to, subject=subject, html=html, files=files, cc=cc)
 
     assert _run(ms.send(db, "daily", by="t", sender=fake))["ok"] is False            # no recipients / e-mail yet
     _run(db.settings.insert_one({"type": "email", "sender_email": "s@x.in", "gmail_app_password": "p"}))
@@ -220,6 +220,16 @@ def test_summary_compares_with_previous_period_and_send_builds_attachments(db):
     assert any(n.startswith("Sales_Order_Register") and n.endswith(".xlsx") for n in names) and "Metric" in sent["html"]
     assert _run(ms.load(db))["last_sent"]["daily"] == TODAY                            # will not send twice
     assert _run(db.mis_report_runs.count_documents({})) == 2
+    _run(db.settings.update_one({"type": "mis_schedule"}, {"$set": {"cc": ["dme@x.in", "boss@x.in"]}}))
+    res = _run(ms.send(db, "daily", by="t", sender=fake))
+    assert sent["to"] == ["boss@x.in"] and sent["cc"] == ["dme@x.in"] and res["cc"] == ["dme@x.in"]
+
+
+def test_schedule_cc_is_cleaned():
+    out = ms.clean({"recipients": ["boss@x.in"], "cc": ["dme@x.in", "boss@x.in", "dme@x.in"]})
+    assert out["cc"] == ["dme@x.in"]
+    with pytest.raises(ValueError):
+        ms.clean({"cc": ["nope"]})
 
 
 def test_dashboard_has_kpis_alerts_and_a_card_per_allowed_report(db, monkeypatch):

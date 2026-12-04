@@ -15,15 +15,17 @@ export default function MISSchedule() {
   const [data, setData] = useState(null);
   const [s, setS] = useState(null);
   const [rec, setRec] = useState('');
+  const [cc, setCc] = useState('');
   const [busy, setBusy] = useState('');
 
   const load = useCallback(() => misReports.getSchedule().then(r => {
-    setData(r.data); setS(r.data.schedule); setRec((r.data.schedule.recipients || []).join(', '));
+    setData(r.data); setS(r.data.schedule); setRec((r.data.schedule.recipients || []).join(', ')); setCc((r.data.schedule.cc || []).join(', '));
   }).catch(e => toast.error(e?.response?.data?.detail || 'Could not load the schedule')), []);
   useEffect(() => { load(); }, [load]);
 
   if (!s) return <div className="p-10 text-center text-[var(--text-muted)]">Loading…</div>;
-  const body = () => ({ ...s, recipients: rec.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean) });
+  const split = v => v.split(/[,;\s]+/).map(x => x.trim()).filter(Boolean);
+  const body = () => ({ ...s, recipients: split(rec), cc: split(cc) });
   const save = async (quiet) => {
     setBusy('save');
     try { const r = await misReports.saveSchedule(body()); setS(r.data.schedule); if (!quiet) toast.success('Schedule saved'); return true; }
@@ -58,6 +60,8 @@ export default function MISSchedule() {
         <div className="flex items-center gap-2 mb-2"><Mail className="h-4 w-4 text-[#e94560]" /><b className="text-[var(--text-primary)]">Who gets the reports</b></div>
         <input className={`${inp} w-full`} value={rec} onChange={e => setRec(e.target.value)} placeholder="owner@company.com, manager@company.com" data-testid="mis-recipients" />
         <p className="text-xs text-[var(--text-muted)] mt-1">Separate e-mail addresses with a comma. Nothing is sent until an address is here and a schedule below is switched on.</p>
+        <label className="block text-xs font-medium text-[var(--text-secondary)] mt-3 mb-1">Copy (Cc) — they get the same mail as a copy</label>
+        <input className={`${inp} w-full`} value={cc} onChange={e => setCc(e.target.value)} placeholder="accounts@company.com" data-testid="mis-cc" />
       </div>
 
       <div className="grid md:grid-cols-3 gap-3">
@@ -119,7 +123,7 @@ export default function MISSchedule() {
               {r.ok ? <CheckCircle2 className="h-4 w-4 text-emerald-600" /> : <XCircle className="h-4 w-4 text-red-500" />}
               <span className="font-medium text-[var(--text-primary)] capitalize">{r.kind}</span>
               <span className="text-[var(--text-muted)]">{String(r.at || '').replace('T', ' ').slice(0, 16)}</span>
-              <span className="text-[var(--text-secondary)]">{r.ok ? `to ${(r.recipients || []).join(', ')}` : r.error}</span>
+              <span className="text-[var(--text-secondary)]">{r.ok ? `to ${(r.recipients || []).join(', ')}${(r.cc || []).length ? ` · cc ${r.cc.join(', ')}` : ''}` : r.error}</span>
               <span className="ml-auto text-[11px] text-[var(--text-muted)]">{r.by === 'schedule' ? 'automatic' : `by ${r.by}`}</span>
             </div>
           ))}
