@@ -4,7 +4,7 @@ import {
   Smartphone, Layers, IndianRupee, UserCog, Store, MapPin, Target,
   CalendarDays, Calendar, ShoppingCart, Upload, Activity,
   Home, MoreHorizontal, Zap, Heart, Truck, Award, Video, Trophy, Inbox, CalendarClock,
-  SlidersHorizontal, FormInput, PhoneCall, Rocket, MessageCircle, FileSpreadsheet, Mail, TrendingUp, ShieldCheck,
+  LayoutGrid, SlidersHorizontal, FormInput, PhoneCall, Rocket, MessageCircle, FileSpreadsheet, Mail, TrendingUp, ShieldCheck,
 } from 'lucide-react';
 
 /**
@@ -91,6 +91,8 @@ export const MODULE_ROUTE_MAP = {
 
 // Always-on home link — shown to every user regardless of granted modules.
 export const TODAY_ITEM = { path: '/today', icon: Target, label: "Today's Actions" };
+// Always-on: every menu section as widgets, where each user arranges their sidebar.
+export const WIDGETS_ITEM = { path: '/widgets', icon: LayoutGrid, label: 'Widgets — all menus' };
 
 // Consolidated into a handful of scannable groups (was 10+ groups, many single-item).
 // Module gating is unchanged — each item still only shows for users who have that module.
@@ -157,6 +159,7 @@ export function buildSidebarGroups(user) {
 
 export function getPageTitle(pathname) {
   if (pathname === '/today') return "Today's Actions";
+  if (pathname === '/widgets') return 'Widgets';
   const allRoutes = Object.values(MODULE_ROUTE_MAP).flat();
   const exact = allRoutes.find(r => r?.path === pathname);
   if (exact) return exact.label;

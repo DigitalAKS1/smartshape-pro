@@ -8,6 +8,7 @@ import AdminSidebar from './AdminSidebar';
 import AdminTopbar from './AdminTopbar';
 import TaskReminderPopup from '../notifications/TaskReminderPopup';
 import { BOTTOM_NAV_ITEMS, MORE_ITEM, buildSidebarGroups } from './AdminNavItems';
+import { applyMenuPrefs, loadMenuPrefs, useMenuPrefsVersion } from '../../lib/menuPrefs';
 
 /** `waUnread` — unread WhatsApp chats (AppShell polls it); badged on the sidebar's WhatsApp Inbox item. */
 export default function AdminLayout({ children, waUnread = 0 }) {
@@ -26,7 +27,8 @@ export default function AdminLayout({ children, waUnread = 0 }) {
   // Admins see everything via the `isAdmin ||` checks below.
   const userModules = user?.assigned_modules || [];
 
-  const sidebarGroups = buildSidebarGroups(user);
+  useMenuPrefsVersion(); // re-draw the sidebar the moment the Widgets page changes it
+  const sidebarGroups = applyMenuPrefs(buildSidebarGroups(user), loadMenuPrefs(user));
 
   const handleLogout = async () => { await logout(); navigate('/login'); };
   const initials = (user?.name || 'U').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();

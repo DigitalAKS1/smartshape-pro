@@ -8,6 +8,7 @@ import AppShellNav from './AppShellNav';
 import AppShellNotifDrawer from './AppShellNotifDrawer';
 import AdminSidebar from './AdminSidebar';
 import { buildSidebarGroups } from './AdminNavItems';
+import { applyMenuPrefs, loadMenuPrefs } from '../../lib/menuPrefs';
 import { useAuth } from '../../contexts/AuthContext';
 import { notificationsApi, pushApi, waInbox } from '../../lib/api';
 
@@ -191,7 +192,7 @@ export default function AppShell({ children }) {
   }
 
   const isSalesUser = user?.role === 'sales';
-  const sidebarGroups = buildSidebarGroups(user);
+  const sidebarGroups = applyMenuPrefs(buildSidebarGroups(user), loadMenuPrefs(user));
   const initials = (user?.name || 'U').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
   const handleMenuLogout = async () => { await logout(); nav('/login'); };
 

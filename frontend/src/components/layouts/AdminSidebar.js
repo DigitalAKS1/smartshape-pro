@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Sun, Moon, X, LogOut, CalendarDays, ChevronDown, MessageCircle, Search } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import NotificationBell from './NotificationBell';
-import { TODAY_ITEM } from './AdminNavItems';
+import { TODAY_ITEM, WIDGETS_ITEM } from './AdminNavItems';
 
 /**
  * AdminSidebar — desktop sidebar + mobile drawer content.
@@ -93,14 +93,15 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
         )}
         {/* Today's Actions — always available to every user */}
         <div className="space-y-0.5">
-          {(() => {
-            const Icon = TODAY_ITEM.icon;
-            const isActive = location.pathname === TODAY_ITEM.path;
+          {[TODAY_ITEM, WIDGETS_ITEM].map((ITEM) => {
+            const Icon = ITEM.icon;
+            const isActive = location.pathname === ITEM.path;
             return (
               <Link
-                to={TODAY_ITEM.path}
+                key={ITEM.path}
+                to={ITEM.path}
                 onClick={onClose}
-                data-testid="admin-sidebar-today's-actions-link"
+                data-testid={ITEM === TODAY_ITEM ? "admin-sidebar-today's-actions-link" : 'admin-sidebar-widgets-link'}
                 className={`group relative flex items-center gap-2.5 px-2 py-[7px] rounded-lg text-[13px] font-medium transition-all ${
                   isActive
                     ? 'bg-[var(--accent-bg)] text-[var(--accent)]'
@@ -116,10 +117,10 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
                   }`}
                   strokeWidth={isActive ? 2 : 1.7}
                 />
-                <span className="truncate leading-none">{TODAY_ITEM.label}</span>
+                <span className="truncate leading-none">{ITEM.label}</span>
               </Link>
             );
-          })()}
+          })}
         </div>
 
         {shownGroups.map((group, gi) => {
