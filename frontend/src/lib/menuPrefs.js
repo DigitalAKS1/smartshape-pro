@@ -99,7 +99,10 @@ export function applyMenuPrefs(groups, prefs, own = []) {
     .filter((g) => !prefs.hiddenSections.includes(sectionKey(g)))
     .map((g) => ({ ...g, items: g.items.filter((it) => !prefs.hiddenItems.includes(it.path)) }))
     .filter((g) => g.items.length);
-  return quick.length ? [{ label, items: quick.map((it) => ({ ...it })) }, ...rest] : rest;
+  if (!quick.length) return rest;
+  // The untitled top group (Dashboard) stays first, so it never reads as part of the Quick menu.
+  const lead = rest.length && !rest[0].label ? [rest[0]] : [];
+  return [...lead, { label, items: quick.map((it) => ({ ...it })) }, ...rest.slice(lead.length)];
 }
 
 /** Re-render when the layout changes (this tab, another tab, or the server). */

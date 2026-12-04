@@ -99,7 +99,7 @@ export default function MenuWidgets() {
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
-            <label className="flex items-center gap-2 h-11 px-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] min-w-[220px]">
+            <label className="flex items-center gap-2 h-11 px-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] w-full sm:w-auto sm:min-w-[220px]">
               <Search className="h-4 w-4 text-[var(--text-muted)]" />
               <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Find a screen…" aria-label="Find a screen"
                 className="flex-1 bg-transparent outline-none text-sm text-[var(--text-primary)]" data-testid="widgets-search" />

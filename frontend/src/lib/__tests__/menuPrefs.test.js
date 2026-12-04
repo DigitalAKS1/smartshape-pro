@@ -22,8 +22,9 @@ test('order, hidden sections and hidden screens apply; emptied sections drop', (
 
 test('Quick menu comes first and only holds screens this user can open', () => {
   const out = applyMenuPrefs(groups, P({ pinned: ['/mis-reports', '/payroll', '/leads'] }));
-  expect(out[0].label).toBe(QUICK_MENU_LABEL);
-  expect(out[0].items.map((i) => i.path)).toEqual(['/mis-reports', '/leads']);
+  expect(out[0].label).toBe(null); // Dashboard stays on top, above the Quick menu
+  expect(out[1].label).toBe(QUICK_MENU_LABEL);
+  expect(out[1].items.map((i) => i.path)).toEqual(['/mis-reports', '/leads']);
 });
 
 test('save goes to the server and rolls back when refused', async () => {
@@ -43,9 +44,9 @@ test('a person\'s own Quick menu replaces the company one, in their order', () =
   ];
   const company = { order: [], hiddenSections: [], hiddenItems: [], pinned: ['/dashboard'] };
   const mineOut = applyMenuPrefs(groups, company, ['/calls', '/nope', '/leads']);
-  expect(mineOut[0].label).toBe('My quick menu');
-  expect(mineOut[0].items.map((i) => i.path)).toEqual(['/calls', '/leads']);
+  expect(mineOut[1].label).toBe('My quick menu');
+  expect(mineOut[1].items.map((i) => i.path)).toEqual(['/calls', '/leads']);
   const fallback = applyMenuPrefs(groups, company, []);
-  expect(fallback[0].label).toBe(QUICK_MENU_LABEL);
-  expect(fallback[0].items.map((i) => i.path)).toEqual(['/dashboard']);
+  expect(fallback[1].label).toBe(QUICK_MENU_LABEL);
+  expect(fallback[1].items.map((i) => i.path)).toEqual(['/dashboard']);
 });
