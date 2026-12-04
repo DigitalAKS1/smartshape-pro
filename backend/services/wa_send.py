@@ -27,7 +27,8 @@ log = logging.getLogger("wa_send")
 IST = timezone(timedelta(hours=5, minutes=30))
 
 KINDS = frozenset({"chat", "drip", "greeting", "campaign", "broadcast", "dispatch", "intro", "demo", "form",
-                   "fms", "portal", "certificate", "scheduled", "digest", "alert", "system"})
+                   "fms", "portal", "certificate", "scheduled", "digest", "alert", "system",
+                   "service"})                            # service: updates on the customer's own complaint
 MANUAL_KINDS = frozenset({"chat"})                      # a person pressed send
 INTERNAL_KINDS = frozenset({"digest", "alert"})         # to our own staff
 MARKETING_KINDS = frozenset({"drip", "greeting", "campaign", "broadcast"})   # caps + 1/contact/day

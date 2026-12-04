@@ -267,3 +267,38 @@ def test_customer_photos_only_on_their_own_fresh_ticket(db, monkeypatch, tmp_pat
     _run(db.service_tickets.update_one({"track_token": out["track"]}, {"$set": {"created_at": "2020-01-01T00:00:00+00:00"}}))
     with pytest.raises(HTTPException):
         _run(sv.public_photos(out["track"], [_Up(_png(300, 300))]))              # window closed
+
+
+
+# ───────────── customer updates ─────────────
+def test_customer_is_told_at_the_right_moments(db, monkeypatch):
+    import services.wa_send as wa
+    import routes.quotation_request_routes as qr
+    wa_out, mail_out = [], []
+
+    async def fake_wa(_db, **kw):
+        wa_out.append(kw)
+        return {"status": "queued"}
+
+    async def fake_mail(to, subject, html):
+        mail_out.append((to, subject, html))
+        return True
+    monkeypatch.setattr(wa, "send_whatsapp", fake_wa)
+    monkeypatch.setattr(qr, "_send_email", fake_mail)
+    t = _new(monkeypatch, contact_email="rao@dps.in")
+    assert len(wa_out) == 1 and wa_out[0]["kind"] == "service" and wa_out[0]["enforce_consent"] is False
+    assert t["ticket_no"] in wa_out[0]["text"] and "/complaint/status/" in wa_out[0]["text"] and mail_out[0][0] == "rao@dps.in"
+    assert t["timeline"][-1]["action"] == "Customer informed by WhatsApp and e-mail"
+    act = lambda **b: _run(sv.act(t["ticket_id"], Req(b)))
+    act(action="note", note="internal")                                        # not told
+    act(action="return", return_status="awaiting")                             # told: send it back
+    act(action="return", return_status="received")                             # not told
+    act(action="replacement", qty=1, courier="DTDC", tracking="D9")           # told, with courier
+    act(action="resolve", resolution="replaced", note="done")                 # told
+    texts = [w["text"] for w in wa_out]
+    assert len(texts) == 4 and "send the item back" in texts[1] and "by DTDC, tracking no. D9" in texts[2] and "resolved" in texts[3]
+    assert "internal" not in " ".join(texts)
+    # admin switch-off
+    _run(db.settings.update_one({"type": "service_desk"}, {"$set": {"notify_customer": False}}, upsert=True))
+    _new(monkeypatch)
+    assert len(wa_out) == 4

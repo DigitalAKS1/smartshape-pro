@@ -41,7 +41,7 @@ CLOSED = ("resolved", "closed", "rejected")
 RESOLUTIONS = ("repaired_on_site", "repaired_at_factory", "replaced", "spare_part_sent", "refund_credit_note",
                "guidance_training", "no_fault_found", "rejected_out_of_warranty", "other")
 SLA_HOURS = {"high": 24, "medium": 72, "low": 168}
-DEFAULT_SETTINGS = {"warranty_months": {"machine": 12, "die": 1, "product": 6, "other": 0}}
+DEFAULT_SETTINGS = {"warranty_months": {"machine": 12, "die": 1, "product": 6, "other": 0}, "notify_customer": True}
 
 
 def _now() -> str:
@@ -70,7 +70,7 @@ def _scope(user: dict) -> dict:
 async def settings() -> dict:
     s = await db.settings.find_one({"type": "service_desk"}, {"_id": 0}) or {}
     wm = {**DEFAULT_SETTINGS["warranty_months"], **(s.get("warranty_months") or {})}
-    return {"warranty_months": wm}
+    return {"warranty_months": wm, "notify_customer": s.get("notify_customer", True) is not False}
 
 
 def _parse(ts):
@@ -180,7 +180,8 @@ async def put_settings(request: Request):
     body = await request.json()
     wm = {k: max(0, min(120, int((body.get("warranty_months") or {}).get(k, v) or 0)))
           for k, v in DEFAULT_SETTINGS["warranty_months"].items()}
-    await db.settings.update_one({"type": "service_desk"}, {"$set": {"warranty_months": wm}}, upsert=True)
+    await db.settings.update_one({"type": "service_desk"},
+                                 {"$set": {"warranty_months": wm, "notify_customer": body.get("notify_customer", True) is not False}}, upsert=True)
     return await settings()
 
 
@@ -293,8 +294,15 @@ async def create_ticket(request: Request):
     if t["assigned_to"]:
         u = await db.users.find_one({"email": t["assigned_to"]}, {"_id": 0, "name": 1})
         t["assigned_name"] = (u or {}).get("name") or t["assigned_to"]
+    if b.get("contact_email"):
+        t["contact_email"] = str(b.get("contact_email")).strip()[:200]
     await db.service_tickets.insert_one(dict(t))
     t.pop("_id", None)
+    told = await _notify_customer(t, "registered") if b.get("notify_customer", True) is not False else ""
+    if told:
+        ev = _event(user, told)
+        await db.service_tickets.update_one({"ticket_id": t["ticket_id"]}, {"$push": {"timeline": ev}})
+        t["timeline"].append(ev)
     return _view(t)
 
 
@@ -415,6 +423,12 @@ async def act(tid: str, request: Request):
         raise HTTPException(400, "Unknown action")
     st["updated_at"] = _now()
     await db.service_tickets.update_one({"ticket_id": tid}, {"$set": st, "$push": {"timeline": ev}})
+    event = ({"return": "return" if b.get("return_status") == "awaiting" else "", "replacement": "replacement",
+              "resolve": "resolved", "reject": "rejected"}).get(a, "")
+    if event and b.get("notify_customer", True) is not False:
+        told = await _notify_customer({**t, **st}, event, st)
+        if told:
+            await db.service_tickets.update_one({"ticket_id": tid}, {"$push": {"timeline": _event(user, told)}})
     return _view(await _get(tid, user))
 
 
@@ -689,3 +703,55 @@ async def public_photos(track: str, files: List[UploadFile] = File(...)):
         raise HTTPException(400, f"Up to {PUBLIC_PHOTOS} photos")
     added = await _store_photos(t, files, "customer", PHOTOS_PER_TICKET)
     return {"ok": True, "added": len(added)}
+
+
+
+# ═════════════════════ telling the customer ═════════════════════
+# A short message at the moments the customer must act or wants to know:
+# registered (when staff registered it), item to send back, replacement on its way,
+# resolved / closed. WhatsApp to the complaint's mobile (a reply about their own
+# complaint — not marketing, so no marketing consent gate) and e-mail when given.
+# Admin can switch it off (settings.service_desk.notify_customer).
+CUSTOMER_MSG = {
+    "registered": "We have registered your complaint {no} about {what}. Our team will contact you soon.",
+    "return": "For complaint {no}: please send the item back to us. Our team will share the address and packing details.",
+    "replacement": "For complaint {no}: a replacement has been sent{courier}.",
+    "resolved": "Your complaint {no} is resolved. If anything is still wrong, just reply to this message.",
+    "rejected": "Your complaint {no} has been closed. Please call us if you would like to discuss it.",
+}
+
+
+async def _notify_customer(t: dict, event: str, extra: dict = None) -> str:
+    """Send one update; returns a short line for the timeline ('' when nothing went)."""
+    cfg = await db.settings.find_one({"type": "service_desk"}, {"_id": 0, "notify_customer": 1}) or {}
+    if cfg.get("notify_customer") is False or event not in CUSTOMER_MSG:
+        return ""
+    rep = (extra or {}).get("replacement") or t.get("replacement") or {}
+    courier = (f" by {rep['courier']}" if rep.get("courier") else "") + (f", tracking no. {rep['tracking']}" if rep.get("tracking") else "")
+    what = " ".join(x for x in (t.get("item_code"), t.get("item_name")) if x) or (t.get("item_type") or "your item")
+    text = CUSTOMER_MSG[event].format(no=t.get("ticket_no", ""), what=what, courier=courier)
+    link = f"{_base_url()}/complaint/status/{await _ensure_track(t)}"
+    company = (await db.settings.find_one({"type": "company"}, {"_id": 0, "company_name": 1}) or {}).get("company_name") or "SmartShape"
+    body = f"{text}\nFollow it here: {link}\n— {company}"
+    sent = []
+    if t.get("contact_phone"):
+        try:
+            from services.wa_send import send_whatsapp
+            r = await send_whatsapp(db, to=t["contact_phone"], text=body, kind="service", school_id=t.get("school_id", ""),
+                                    ref={"type": "service_ticket", "id": t.get("ticket_id"), "event": event}, enforce_consent=False)
+            if (r or {}).get("status") not in ("skipped", "failed", "blocked"):
+                sent.append("WhatsApp")
+        except Exception:
+            pass
+    if t.get("contact_email"):
+        try:
+            import html as _h
+            import routes.quotation_request_routes as qr
+            ok = await qr._send_email(t["contact_email"], f"Complaint {t.get('ticket_no')} — {company}",
+                                      f"<div style='font-family:Arial,sans-serif;font-size:14px'><p>{_h.escape(text)}</p>"
+                                      f"<p><a href='{link}'>Follow your complaint</a></p><p>— {_h.escape(company)}</p></div>")
+            if ok:
+                sent.append("e-mail")
+        except Exception:
+            pass
+    return f"Customer informed by {' and '.join(sent)}" if sent else ""

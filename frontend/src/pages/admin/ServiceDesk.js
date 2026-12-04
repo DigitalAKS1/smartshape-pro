@@ -77,9 +77,10 @@ function NewTicket({ meta, products, schoolId, onClose, onSaved }) {
         <div className="flex items-center gap-2"><LifeBuoy className="h-5 w-5 text-[#e94560]" /><h2 className="text-lg font-semibold text-[var(--text-primary)] mr-auto">Register a complaint</h2>
           <button type="button" onClick={onClose} className="text-[var(--text-muted)]"><X className="h-5 w-5" /></button></div>
         <div><span className={lbl}>School / customer *</span><SchoolPicker value={f.school_id} onChange={(id) => set('school_id', id)} schoolsList={known} inputCls={inp} /></div>
-        <div className="grid sm:grid-cols-3 gap-2">
+        <div className="grid sm:grid-cols-2 gap-2">
           <div><span className={lbl}>Who complained</span><input className={inp} value={f.contact_name || ''} onChange={e => set('contact_name', e.target.value)} placeholder="Name" /></div>
           <div><span className={lbl}>Their mobile</span><input className={inp} type="tel" value={f.contact_phone || ''} onChange={e => set('contact_phone', e.target.value)} /></div>
+          <div><span className={lbl}>Their e-mail (optional)</span><input className={inp} type="email" value={f.contact_email || ''} onChange={e => set('contact_email', e.target.value)} /></div>
           <div><span className={lbl}>Came by</span><select className={inp} value={f.channel} onChange={e => set('channel', e.target.value)}>{meta.channels.map(c => <option key={c} value={c}>{nice(c)}</option>)}</select></div>
         </div>
         <div><span className={lbl}>Which order? (decides the warranty)</span>
@@ -279,13 +280,14 @@ function TicketPanel({ id, meta, products, onClose, onChanged }) {
 function WarrantySettings({ meta, onSaved }) {
   const [open, setOpen] = useState(false);
   const [wm, setWm] = useState(meta.settings.warranty_months);
+  const [notify, setNotify] = useState(meta.settings.notify_customer !== false);
   const [busy, setBusy] = useState(false);
   if (!open) {
-    return <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[#e94560]"><Settings2 className="h-3.5 w-3.5" /> Warranty periods</button>;
+    return <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[#e94560]"><Settings2 className="h-3.5 w-3.5" /> Warranty &amp; customer updates</button>;
   }
   const save = async () => {
     setBusy(true);
-    try { const r = await service.saveSettings({ warranty_months: wm }); onSaved(r.data); toast.success('Warranty periods saved (new complaints use them)'); setOpen(false); }
+    try { const r = await service.saveSettings({ warranty_months: wm, notify_customer: notify }); onSaved(r.data); toast.success('Settings saved'); setOpen(false); }
     catch (e) { toast.error(e?.response?.data?.detail || 'Could not save'); }
     finally { setBusy(false); }
   };
@@ -298,6 +300,10 @@ function WarrantySettings({ meta, onSaved }) {
       <button type="button" onClick={save} disabled={busy} className="h-9 px-4 rounded-lg bg-[#e94560] text-white text-sm font-semibold disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
       <button type="button" onClick={() => setOpen(false)} className="h-9 px-3 rounded-lg border border-[var(--border-color)] text-sm text-[var(--text-secondary)]">Cancel</button>
       <span className="w-full text-[11px] text-[var(--text-muted)]">0 = no warranty. Complaints already registered keep the warranty they were checked against.</span>
+      <label className="w-full inline-flex items-center gap-2 text-sm text-[var(--text-primary)] cursor-pointer">
+        <input type="checkbox" className="accent-[#e94560] h-4 w-4" checked={notify} onChange={e => setNotify(e.target.checked)} />
+        Tell the customer automatically (WhatsApp + e-mail) when the complaint is registered, the item is asked back, a replacement is sent and it is resolved
+      </label>
     </div>
   );
 }
