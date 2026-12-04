@@ -4,7 +4,7 @@ import { toast } from 'sonner';
 import { AlertTriangle, LifeBuoy, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Truck, Wrench, X } from 'lucide-react';
 import AdminLayout from '../../components/layouts/AdminLayout';
 import SchoolPicker from '../../components/crm/SchoolPicker';
-import { dies as diesApi, service } from '../../lib/api';
+import { dies as diesApi, schools as schoolsApi, service } from '../../lib/api';
 
 const inp = 'h-9 px-2 rounded-lg text-sm bg-[var(--bg-primary)] border border-[var(--border-color)] text-[var(--text-primary)] w-full';
 const lbl = 'block text-xs text-[var(--text-muted)] mb-1';
@@ -24,7 +24,9 @@ function NewTicket({ meta, products, schoolId, onClose, onSaved }) {
   const [orders, setOrders] = useState([]);
   const [busy, setBusy] = useState(false);
   const [pq, setPq] = useState('');
+  const [known, setKnown] = useState([]);   // so the picker shows the school we came from
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+  useEffect(() => { if (schoolId) schoolsApi.getProfile(schoolId).then(r => { const s = r.data?.school; if (s) setKnown([s]); }).catch(() => {}); }, [schoolId]);
   useEffect(() => {
     if (!f.school_id) { setOrders([]); return; }
     service.schoolOrders(f.school_id).then(r => setOrders(r.data || [])).catch(() => setOrders([]));
@@ -46,7 +48,7 @@ function NewTicket({ meta, products, schoolId, onClose, onSaved }) {
       <div className={`${card} w-full max-w-2xl p-4 space-y-3 my-6`} data-testid="service-new">
         <div className="flex items-center gap-2"><LifeBuoy className="h-5 w-5 text-[#e94560]" /><h2 className="text-lg font-semibold text-[var(--text-primary)] mr-auto">Register a complaint</h2>
           <button type="button" onClick={onClose} className="text-[var(--text-muted)]"><X className="h-5 w-5" /></button></div>
-        <div><span className={lbl}>School / customer *</span><SchoolPicker value={f.school_id} onChange={(id) => set('school_id', id)} inputCls={inp} /></div>
+        <div><span className={lbl}>School / customer *</span><SchoolPicker value={f.school_id} onChange={(id) => set('school_id', id)} schoolsList={known} inputCls={inp} /></div>
         <div className="grid sm:grid-cols-3 gap-2">
           <div><span className={lbl}>Who complained</span><input className={inp} value={f.contact_name || ''} onChange={e => set('contact_name', e.target.value)} placeholder="Name" /></div>
           <div><span className={lbl}>Their mobile</span><input className={inp} type="tel" value={f.contact_phone || ''} onChange={e => set('contact_phone', e.target.value)} /></div>
