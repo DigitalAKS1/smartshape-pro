@@ -192,7 +192,7 @@ export default function AppShell({ children }) {
   }
 
   const isSalesUser = user?.role === 'sales';
-  const sidebarGroups = applyMenuPrefs(buildSidebarGroups(user), loadMenuPrefs(user));
+  const sidebarGroups = applyMenuPrefs(buildSidebarGroups(user), loadMenuPrefs());
   const initials = (user?.name || 'U').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
   const handleMenuLogout = async () => { await logout(); nav('/login'); };
 

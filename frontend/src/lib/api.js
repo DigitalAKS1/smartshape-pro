@@ -1135,6 +1135,8 @@ export const schoolPortalSettings = {
 
 // Settings
 export const settingsApi = {
+  getMenuLayout: () => API.get('/settings/menu-layout'),
+  saveMenuLayout: (data) => API.put('/settings/menu-layout', data),
   getCompany: () => API.get('/settings/company'),
   saveCompany: (data) => API.post('/settings/company', data),
   uploadLogo: (file) => {

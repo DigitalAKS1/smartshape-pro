@@ -258,6 +258,46 @@ async def get_notification_settings(request: Request):
     }
 
 
+# ==================== MENU LAYOUT (one for everyone, admin sets it) ====================
+# Section order, sections/screens hidden from the sidebar, and the Quick menu.
+# Hiding only tidies the menu — access is still decided by each user's modules.
+
+_MENU_KEYS = ("order", "hiddenSections", "hiddenItems", "pinned")
+
+
+def _clean_menu_list(v) -> list:
+    if not isinstance(v, list):
+        return []
+    out = []
+    for x in v[:200]:
+        if isinstance(x, str) and 0 < len(x.strip()) <= 120 and x.strip() not in out:
+            out.append(x.strip())
+    return out
+
+
+@router.get("/settings/menu-layout")
+async def get_menu_layout(request: Request):
+    await get_current_user(request)
+    doc = await db.settings.find_one({"type": "menu_layout"}, {"_id": 0}) or {}
+    return {**{k: _clean_menu_list(doc.get(k)) for k in _MENU_KEYS},
+            "updated_at": doc.get("updated_at"), "updated_by": doc.get("updated_by")}
+
+
+@router.put("/settings/menu-layout")
+async def save_menu_layout(request: Request):
+    user = await get_current_user(request)
+    if user.get("role") != "admin":
+        raise HTTPException(status_code=403, detail="Only an admin can change the menu for everyone")
+    body = await request.json()
+    doc = {k: _clean_menu_list(body.get(k)) for k in _MENU_KEYS}
+    doc["pinned"] = doc["pinned"][:12]
+    doc.update({"type": "menu_layout", "updated_at": datetime.now(timezone.utc).isoformat(),
+                "updated_by": user.get("name") or user.get("email")})
+    await db.settings.update_one({"type": "menu_layout"}, {"$set": doc}, upsert=True)
+    doc.pop("type", None)
+    return doc
+
+
 # ==================== CLOUDINARY SETTINGS ====================
 
 @router.post("/settings/cloudinary")

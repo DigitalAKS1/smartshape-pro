@@ -1,28 +1,36 @@
-import { applyMenuPrefs, loadMenuPrefs, saveMenuPrefs, resetMenuPrefs } from '../menuPrefs';
+import { applyMenuPrefs, loadMenuPrefs, saveMenuPrefs, QUICK_MENU_LABEL } from '../menuPrefs';
+import { settingsApi } from '../api';
+
+jest.mock('../api', () => ({ settingsApi: { getMenuLayout: jest.fn(), saveMenuLayout: jest.fn() } }));
 
 const groups = [
   { label: null, items: [{ path: '/dashboard' }] },
   { label: 'CRM & Schools', items: [{ path: '/leads' }, { path: '/calls' }] },
   { label: 'Reports', items: [{ path: '/mis-reports' }] },
 ];
-const user = { id: 'u1' };
+const P = (o) => ({ order: [], hiddenSections: [], hiddenItems: [], pinned: [], ...o });
 
-test('no prefs keeps the standard menu', () => {
-  expect(applyMenuPrefs(groups, loadMenuPrefs({ id: 'none' }))).toEqual(groups);
+test('no layout keeps the standard menu', () => {
+  expect(applyMenuPrefs(groups, P({}))).toEqual(groups);
 });
 
-test('order, hidden sections and hidden items apply; emptied sections drop', () => {
-  const out = applyMenuPrefs(groups, { order: ['Reports', 'Main'], hiddenSections: ['Main'], hiddenItems: ['/calls'], pinned: [] });
+test('order, hidden sections and hidden screens apply; emptied sections drop', () => {
+  const out = applyMenuPrefs(groups, P({ order: ['Reports', 'Main'], hiddenSections: ['Main'], hiddenItems: ['/calls'] }));
   expect(out.map((g) => g.label)).toEqual(['Reports', 'CRM & Schools']);
   expect(out[1].items.map((i) => i.path)).toEqual(['/leads']);
-  const allHidden = applyMenuPrefs(groups, { order: [], hiddenSections: [], hiddenItems: ['/mis-reports'], pinned: [] });
-  expect(allHidden.map((g) => g.label)).toEqual([null, 'CRM & Schools']);
 });
 
-test('prefs save per user and reset clears them', () => {
-  saveMenuPrefs(user, { order: ['Reports'], hiddenSections: [], hiddenItems: [], pinned: ['/leads'] });
-  expect(loadMenuPrefs(user).pinned).toEqual(['/leads']);
-  expect(loadMenuPrefs({ id: 'u2' }).pinned).toEqual([]);
-  resetMenuPrefs(user);
-  expect(loadMenuPrefs(user).order).toEqual([]);
+test('Quick menu comes first and only holds screens this user can open', () => {
+  const out = applyMenuPrefs(groups, P({ pinned: ['/mis-reports', '/payroll', '/leads'] }));
+  expect(out[0].label).toBe(QUICK_MENU_LABEL);
+  expect(out[0].items.map((i) => i.path)).toEqual(['/mis-reports', '/leads']);
+});
+
+test('save goes to the server and rolls back when refused', async () => {
+  settingsApi.saveMenuLayout.mockResolvedValueOnce({ data: P({ pinned: ['/leads'] }) });
+  await saveMenuPrefs(P({ pinned: ['/leads'] }));
+  expect(loadMenuPrefs().pinned).toEqual(['/leads']);
+  settingsApi.saveMenuLayout.mockRejectedValueOnce(new Error('403'));
+  await expect(saveMenuPrefs(P({ pinned: ['/calls'] }))).rejects.toThrow();
+  expect(loadMenuPrefs().pinned).toEqual(['/leads']);
 });

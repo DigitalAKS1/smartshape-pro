@@ -5,7 +5,7 @@ import { LayoutGrid, Search, X, Star, Eye, EyeOff, ArrowUp, ArrowDown, RotateCcw
 import AdminLayout from '../components/layouts/AdminLayout';
 import { buildSidebarGroups } from '../components/layouts/AdminNavItems';
 import { useAuth } from '../contexts/AuthContext';
-import { loadMenuPrefs, saveMenuPrefs, resetMenuPrefs, orderGroups, sectionKey } from '../lib/menuPrefs';
+import { loadMenuPrefs, saveMenuPrefs, resetMenuPrefs, orderGroups, sectionKey, useMenuPrefsVersion } from '../lib/menuPrefs';
 
 // One colour per section card (cycled); fg passes 4.5:1 on its tint.
 const TONES = [
@@ -23,7 +23,9 @@ const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : 
  */
 export default function MenuWidgets() {
   const { user } = useAuth();
-  const [prefs, setPrefs] = useState(() => loadMenuPrefs(user));
+  useMenuPrefsVersion();
+  const prefs = loadMenuPrefs();
+  const isAdmin = user?.role === 'admin';
   const [arranging, setArranging] = useState(false);
   const [q, setQ] = useState('');
 
@@ -31,7 +33,7 @@ export default function MenuWidgets() {
   const groups = orderGroups(allGroups, prefs);
   const tone = (g) => TONES[allGroups.indexOf(g) % TONES.length];
 
-  const update = (next) => { setPrefs(next); saveMenuPrefs(user, next); };
+  const update = (next) => saveMenuPrefs(next).catch(() => toast.error('Could not save the menu — please try again'));
 
   const move = (key, d) => {
     const order = groups.map(sectionKey);
@@ -60,7 +62,11 @@ export default function MenuWidgets() {
             <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
               <LayoutGrid className="h-6 w-6 text-[#e94560]" /> Widgets
             </h1>
-            <p className="mt-1 text-sm text-[var(--text-secondary)]">Every section of your menu in one place. Open any screen, or arrange what your sidebar shows.</p>
+            <p className="mt-1 text-sm text-[var(--text-secondary)]">
+              {isAdmin
+                ? 'Every section of the menu in one place. What you arrange here is the menu for everyone.'
+                : 'Every section of your menu in one place. The menu layout is set by your admin.'}
+            </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
             <label className="flex items-center gap-2 h-11 px-3 rounded-lg border border-[var(--border-color)] bg-[var(--bg-card)] min-w-[220px]">
@@ -69,22 +75,24 @@ export default function MenuWidgets() {
                 className="flex-1 bg-transparent outline-none text-sm text-[var(--text-primary)]" data-testid="widgets-search" />
               {q && <button type="button" onClick={() => setQ('')} aria-label="Clear search"><X className="h-4 w-4 text-[var(--text-muted)]" /></button>}
             </label>
+            {isAdmin && <>
             <button type="button" onClick={() => setArranging((a) => !a)} data-testid="widgets-arrange"
               className={`h-11 px-4 rounded-lg text-sm font-semibold inline-flex items-center gap-2 border ${arranging ? 'bg-[#e94560] border-[#e94560] text-white' : 'bg-[var(--bg-card)] border-[var(--border-color)] text-[var(--text-primary)]'}`}>
               {arranging ? <><Check className="h-4 w-4" /> Done arranging</> : <><SlidersHorizontal className="h-4 w-4" /> Arrange menu</>}
             </button>
             <button type="button" data-testid="widgets-reset"
-              onClick={() => { resetMenuPrefs(user); setPrefs(loadMenuPrefs(user)); toast.success('Menu reset to standard'); }}
+              onClick={() => { if (window.confirm('Reset the menu to standard for everyone? The Quick menu is cleared too.')) resetMenuPrefs().then(() => toast.success('Menu reset to standard for everyone')).catch(() => toast.error('Could not reset')); }}
               className="h-11 px-3 rounded-lg text-sm border border-[var(--border-color)] bg-[var(--bg-card)] text-[var(--text-secondary)] inline-flex items-center gap-2">
               <RotateCcw className="h-4 w-4" /> Reset
             </button>
+            </>}
           </div>
         </div>
 
         <section className={`${card} p-4`} aria-label="Pinned">
-          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-3">Pinned — your most used</div>
+          <div className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)] mb-3">Quick menu — shown at the top of everyone's sidebar</div>
           {pinned.length === 0 ? (
-            <p className="text-sm text-[var(--text-secondary)]">Tap the <Star className="inline h-3.5 w-3.5 -mt-0.5" /> next to any screen below to pin it here.</p>
+            <p className="text-sm text-[var(--text-secondary)]">{isAdmin ? <>Tap the <Star className="inline h-3.5 w-3.5 -mt-0.5" /> next to any screen below to add it to the Quick menu (up to 12).</> : 'Your admin has not set a Quick menu yet.'}</p>
           ) : (
             <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-2.5">
               {pinned.map(({ it, g }) => {
@@ -102,7 +110,7 @@ export default function MenuWidgets() {
 
         {arranging && (
           <div className="px-4 py-3 rounded-lg text-[13px] border border-[#F2D49B] bg-[#FFF6E5] text-[#7A5410]">
-            Arranging: arrows move a section, the switch shows or hides it in the sidebar, the eye hides a single screen. Changes save at once and apply only to your login on this device.
+            Arranging: arrows move a section, the switch shows or hides it in the sidebar, the eye hides a single screen. Changes save at once and apply to everyone's sidebar. Hiding only tidies the menu — who can open a screen is still set in User Management.
           </div>
         )}
 
@@ -143,9 +151,9 @@ export default function MenuWidgets() {
                             onClick={() => update({ ...prefs, hiddenItems: toggleIn(prefs.hiddenItems, it.path) })} className="px-2 text-[var(--text-muted)] hover:text-[var(--text-primary)]">
                             {itemOn ? <Eye className="h-3.5 w-3.5" /> : <EyeOff className="h-3.5 w-3.5" />}
                           </button>
-                        ) : (
-                          <button type="button" aria-label={isPinned ? `Unpin ${it.label}` : `Pin ${it.label}`} title={isPinned ? 'Unpin' : 'Pin to top'}
-                            onClick={() => update({ ...prefs, pinned: toggleIn(prefs.pinned, it.path) })} className="px-2">
+                        ) : isAdmin && (
+                          <button type="button" aria-label={isPinned ? `Remove ${it.label} from Quick menu` : `Add ${it.label} to Quick menu`} title={isPinned ? 'Remove from Quick menu' : 'Add to Quick menu'}
+                            onClick={() => (!isPinned && prefs.pinned.length >= 12 ? toast.error('The Quick menu holds 12 screens — remove one first') : update({ ...prefs, pinned: toggleIn(prefs.pinned, it.path) }))} className="px-2">
                             <Star className={`h-3.5 w-3.5 ${isPinned ? 'fill-[#E9A23B] text-[#E9A23B]' : 'text-[var(--text-muted)] hover:text-[var(--text-primary)]'}`} />
                           </button>
                         )}

@@ -28,7 +28,7 @@ export default function AdminLayout({ children, waUnread = 0 }) {
   const userModules = user?.assigned_modules || [];
 
   useMenuPrefsVersion(); // re-draw the sidebar the moment the Widgets page changes it
-  const sidebarGroups = applyMenuPrefs(buildSidebarGroups(user), loadMenuPrefs(user));
+  const sidebarGroups = applyMenuPrefs(buildSidebarGroups(user), loadMenuPrefs());
 
   const handleLogout = async () => { await logout(); navigate('/login'); };
   const initials = (user?.name || 'U').split(' ').map(w => w[0]).join('').slice(0, 2).toUpperCase();
