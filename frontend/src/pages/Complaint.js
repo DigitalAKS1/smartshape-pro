@@ -1,6 +1,6 @@
 import React, { useEffect, useState } from 'react';
 import { useParams } from 'react-router-dom';
-import { CheckCircle2, Copy, LifeBuoy, Package, Phone } from 'lucide-react';
+import { Camera, CheckCircle2, Copy, LifeBuoy, Package, Phone, X } from 'lucide-react';
 import { servicePublic } from '../lib/api';
 
 const inp = 'w-full h-11 px-3 rounded-lg border border-slate-300 bg-white text-slate-900 text-[15px] focus:outline-none focus:ring-2 focus:ring-[#e94560]/40 focus:border-[#e94560]';
@@ -32,7 +32,10 @@ export function ComplaintForm() {
   const [busy, setBusy] = useState(false);
   const [err, setErr] = useState('');
   const [done, setDone] = useState(null);
+  const [photos, setPhotos] = useState([]);
+  const [photoNote, setPhotoNote] = useState('');
   const set = (k, v) => setF(x => ({ ...x, [k]: v }));
+  const addPhotos = (list) => setPhotos(p => [...p, ...[...list].filter(x => /^image\//.test(x.type))].slice(0, 5));
 
   useEffect(() => {
     servicePublic.form(token || '').then(r => { setMeta(r.data); setF(x => ({ ...x, category: r.data.categories[0] })); })
@@ -42,7 +45,14 @@ export function ComplaintForm() {
   const submit = async (e) => {
     e.preventDefault();
     setErr(''); setBusy(true);
-    try { const r = await servicePublic.submit({ ...f, s: token || '' }); setDone(r.data); window.scrollTo({ top: 0 }); }
+    try {
+      const r = await servicePublic.submit({ ...f, s: token || '' });
+      if (photos.length && r.data.track) {
+        try { await servicePublic.addPhotos(r.data.track, photos); }
+        catch (pe) { setPhotoNote(pe?.response?.data?.detail || 'Your complaint is registered, but the photos did not upload — please WhatsApp them to us.'); }
+      }
+      setDone(r.data); window.scrollTo({ top: 0 });
+    }
     catch (e2) { setErr(e2?.response?.data?.detail || 'Could not send. Please try again or call us.'); }
     finally { setBusy(false); }
   };
@@ -56,6 +66,7 @@ export function ComplaintForm() {
           <h1 className="text-xl font-semibold text-slate-900">Complaint registered</h1>
           <p className="text-slate-600">Your complaint number is</p>
           <div className="text-2xl font-bold tracking-wide text-[#e94560]">{done.ticket_no}</div>
+          {photoNote && <p className="text-sm text-amber-700">{photoNote}</p>}
           <p className="text-sm text-slate-600">Our team will call you soon. Keep this link to see what is happening with your complaint:</p>
           <a href={done.track_url} className="block text-[#e94560] underline break-all text-sm">{done.track_url}</a>
           <button type="button" onClick={() => navigator.clipboard?.writeText(done.track_url)} className="inline-flex items-center gap-1.5 h-10 px-4 rounded-lg border border-slate-300 text-slate-700 text-sm"><Copy className="h-4 w-4" /> Copy link</button>
@@ -107,6 +118,23 @@ export function ComplaintForm() {
           <select className={inp} value={f.category} onChange={e => set('category', e.target.value)}>{meta.categories.map(c => <option key={c}>{c}</option>)}</select></div>
         <div><label className={lbl}>What is happening? *</label>
           <textarea className={`${inp} h-28 py-2`} value={f.description || ''} onChange={e => set('description', e.target.value)} placeholder="Since when, what you see or hear, anything you already tried" required /></div>
+        <div>
+          <label className={lbl}>Photos of the problem (up to 5 — helps us fix it faster)</label>
+          <div className="flex flex-wrap gap-2">
+            {photos.map((p, i) => (
+              <div key={i} className="relative h-20 w-20 rounded-lg overflow-hidden border border-slate-200">
+                <img src={URL.createObjectURL(p)} alt="" className="h-full w-full object-cover" />
+                <button type="button" onClick={() => setPhotos(photos.filter((_, j) => j !== i))} className="absolute top-0.5 right-0.5 h-5 w-5 rounded-full bg-black/60 text-white flex items-center justify-center"><X className="h-3 w-3" /></button>
+              </div>
+            ))}
+            {photos.length < 5 && (
+              <label className="h-20 w-20 rounded-lg border-2 border-dashed border-slate-300 text-slate-500 flex flex-col items-center justify-center text-[11px] cursor-pointer" data-testid="complaint-photo">
+                <Camera className="h-5 w-5" /> Add photo
+                <input type="file" accept="image/*" multiple className="hidden" onChange={e => { addPhotos(e.target.files); e.target.value = ''; }} />
+              </label>
+            )}
+          </div>
+        </div>
         {err && <p className="text-sm text-red-600" role="alert">{err}</p>}
         <button type="submit" disabled={busy} className="w-full h-12 rounded-xl bg-[#e94560] text-white font-semibold text-base disabled:opacity-50" data-testid="complaint-submit">{busy ? 'Sending…' : 'Send complaint'}</button>
         <p className="text-[11px] text-slate-400 text-center">We use these details only to resolve this complaint.</p>

@@ -740,6 +740,7 @@ export const service = {
   saveSettings: (data) => API.put('/service/settings', data),
   links: (schoolId) => API.get('/service/links', { params: schoolId ? { school_id: schoolId } : {} }),
   statusLink: (id) => API.get(`/service/tickets/${id}/status-link`),
+  addPhotos: (id, files) => { const fd = new FormData(); [...files].forEach(f => fd.append('files', f)); return API.post(`/service/tickets/${id}/photos`, fd); },
 };
 
 // Customer complaint link — public, no login
@@ -747,6 +748,7 @@ export const servicePublic = {
   form: (token) => API.get('/public/complaint/form', { params: token ? { s: token } : {} }),
   submit: (data) => API.post('/public/complaint', data),
   status: (track) => API.get(`/public/complaint/status/${track}`),
+  addPhotos: (track, files) => { const fd = new FormData(); [...files].forEach(f => fd.append('files', f)); return API.post(`/public/complaint/${track}/photos`, fd); },
 };
 
 export const dataEntry = {

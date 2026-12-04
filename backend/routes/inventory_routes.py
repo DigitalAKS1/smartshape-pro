@@ -403,6 +403,12 @@ _EXTRA_MIME = {".jfif": "image/jpeg", ".webp": "image/webp", ".avif": "image/avi
 _WA_INBOUND_PREFIX = "whatsapp/in/"
 
 
+def is_private_service_media(path: str) -> bool:
+    """Complaint photos (`service/…`) are for logged-in staff only."""
+    p = posixpath.normpath("/" + str(path or "").replace("\\", "/")).lstrip("/")
+    return p.startswith("service/")
+
+
 def is_inbound_wa_media(path: str) -> bool:
     """True for a `/files/{path}` request that points inside `whatsapp/in/`. Normalised the way
     the filesystem will read it (`\\` -> `/`, `//` and `.` segments collapsed, leading `/`
@@ -413,7 +419,7 @@ def is_inbound_wa_media(path: str) -> bool:
 
 @router.get("/files/{path:path}")
 async def get_file(path: str, request: Request):
-    if is_inbound_wa_media(path):
+    if is_inbound_wa_media(path) or is_private_service_media(path):
         await get_current_user(request)          # 401 when not logged in — before any disk read
     # Block path traversal: resolve the real path and confirm it stays inside the uploads
     # dir, so a crafted "../" link can't read server config/secrets outside the folder.

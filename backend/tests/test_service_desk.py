@@ -218,3 +218,52 @@ def test_public_link_validation_school_token_and_honeypot(db, monkeypatch):
     assert _run(db.service_tickets.find_one({"ticket_no": via["ticket_no"]}))["school_id"] == "s1"
     with pytest.raises(HTTPException):
         _run(sv.public_status("0" * 24))
+
+
+
+# ───────────── photos ─────────────
+class _Up:
+    def __init__(self, data, name="p.png"):
+        self._d, self.filename = data, name
+
+    async def read(self):
+        return self._d
+
+
+def _png(w=2400, h=1200):
+    import io
+    from PIL import Image
+    b = io.BytesIO()
+    Image.new("RGB", (w, h), (200, 30, 60)).save(b, "PNG")
+    return b.getvalue()
+
+
+def test_photos_are_reencoded_limited_and_private(db, monkeypatch, tmp_path):
+    import routes.inventory_routes as inv
+    monkeypatch.setattr(inv, "UPLOADS_DIR", str(tmp_path))
+    t = _new(monkeypatch)
+    out = _run(sv.staff_photos(t["ticket_id"], Req(), [_Up(_png())]))
+    p = out["photos"][0]
+    assert p["url"].startswith(f"/api/files/service/{t['ticket_id']}/") and p["url"].endswith(".jpg")
+    from PIL import Image
+    saved = Image.open(tmp_path / p["url"].split("/api/files/", 1)[1])
+    assert saved.format == "JPEG" and max(saved.size) == 1600
+    with pytest.raises(HTTPException):
+        _run(sv.staff_photos(t["ticket_id"], Req(), [_Up(b"%PDF-1.4 not an image", "x.pdf")]))
+    assert inv.is_private_service_media("service/x/y.jpg") and inv.is_private_service_media("./service//x.jpg")
+    assert not inv.is_private_service_media("dies/a.jpg")
+
+
+def test_customer_photos_only_on_their_own_fresh_ticket(db, monkeypatch, tmp_path):
+    import routes.inventory_routes as inv
+    monkeypatch.setattr(inv, "UPLOADS_DIR", str(tmp_path))
+    out = _pub(monkeypatch, [])
+    assert _run(sv.public_photos(out["track"], [_Up(_png(300, 300))] * 2))["added"] == 2
+    with pytest.raises(HTTPException):
+        _run(sv.public_photos(out["track"], [_Up(_png(300, 300))] * 4))         # 5 max from the customer
+    staff_made = _new(monkeypatch)
+    with pytest.raises(HTTPException):
+        _run(sv.public_photos(staff_made["track_token"], [_Up(_png(300, 300))]))  # only public-link tickets
+    _run(db.service_tickets.update_one({"track_token": out["track"]}, {"$set": {"created_at": "2020-01-01T00:00:00+00:00"}}))
+    with pytest.raises(HTTPException):
+        _run(sv.public_photos(out["track"], [_Up(_png(300, 300))]))              # window closed

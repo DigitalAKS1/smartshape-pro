@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams, Link } from 'react-router-dom';
 import { toast } from 'sonner';
-import { AlertTriangle, Copy, LifeBuoy, Link2, MessageCircle, PackageCheck, Plus, RefreshCw, Search, ShieldCheck, Truck, Wrench, X } from 'lucide-react';
+import { AlertTriangle, Camera, Copy, LifeBuoy, Link2, MessageCircle, PackageCheck, Plus, RefreshCw, Search, Settings2, ShieldCheck, Truck, Wrench, X } from 'lucide-react';
 import AdminLayout from '../../components/layouts/AdminLayout';
 import SchoolPicker from '../../components/crm/SchoolPicker';
 import { dies as diesApi, schools as schoolsApi, service } from '../../lib/api';
@@ -160,6 +160,25 @@ function TicketPanel({ id, meta, products, onClose, onChanged }) {
           <span className="px-2 py-1 text-[var(--text-muted)]">Qty {t.qty} · {t.assigned_name ? `with ${t.assigned_name}` : 'not assigned'}</span>
         </div>
         <p className="text-sm text-[var(--text-primary)] whitespace-pre-line rounded-lg bg-[var(--bg-primary)] p-3">{t.description}</p>
+        {/* Photos */}
+        <div className="flex flex-wrap gap-2 items-center">
+          {(t.photos || []).map((p, i) => (
+            <a key={i} href={p.url} target="_blank" rel="noreferrer" title={`by ${p.by} · ${String(p.at).slice(0, 10)}`} className="h-20 w-20 rounded-lg overflow-hidden border border-[var(--border-color)] block">
+              <img src={p.url} alt="" className="h-full w-full object-cover" loading="lazy" />
+            </a>
+          ))}
+          {can && (t.photos || []).length < 12 && (
+            <label className="h-20 w-20 rounded-lg border-2 border-dashed border-[var(--border-color)] text-[var(--text-muted)] flex flex-col items-center justify-center text-[11px] cursor-pointer hover:border-[#e94560]">
+              <Camera className="h-5 w-5" /> {busy === 'photo' ? 'Uploading…' : 'Add photo'}
+              <input type="file" accept="image/*" multiple className="hidden" onChange={async e => {
+                const files = e.target.files; if (!files?.length) return; setBusy('photo');
+                try { const r = await service.addPhotos(id, files); setT(r.data); onChanged(); toast.success('Photo added'); }
+                catch (er) { toast.error(er?.response?.data?.detail || 'Could not upload'); }
+                finally { setBusy(''); e.target.value = ''; }
+              }} />
+            </label>
+          )}
+        </div>
         <div className="flex flex-wrap items-center gap-2 text-xs">
           <span className="text-[var(--text-muted)]">Customer can follow it here:</span>
           <button type="button" className="underline text-[#e94560]" onClick={() => service.statusLink(id).then(r => copy(r.data.url))}>Copy status link</button>
@@ -256,6 +275,33 @@ function TicketPanel({ id, meta, products, onClose, onChanged }) {
   );
 }
 
+/** Admin: how long each kind of item is under warranty (from the dispatch date). */
+function WarrantySettings({ meta, onSaved }) {
+  const [open, setOpen] = useState(false);
+  const [wm, setWm] = useState(meta.settings.warranty_months);
+  const [busy, setBusy] = useState(false);
+  if (!open) {
+    return <button type="button" onClick={() => setOpen(true)} className="inline-flex items-center gap-1 text-xs text-[var(--text-muted)] hover:text-[#e94560]"><Settings2 className="h-3.5 w-3.5" /> Warranty periods</button>;
+  }
+  const save = async () => {
+    setBusy(true);
+    try { const r = await service.saveSettings({ warranty_months: wm }); onSaved(r.data); toast.success('Warranty periods saved (new complaints use them)'); setOpen(false); }
+    catch (e) { toast.error(e?.response?.data?.detail || 'Could not save'); }
+    finally { setBusy(false); }
+  };
+  return (
+    <div className={`${card} p-3 flex flex-wrap items-end gap-3`} data-testid="warranty-settings">
+      <div className="w-full text-sm font-semibold text-[var(--text-primary)]">Warranty, in months from the dispatch date</div>
+      {[['machine', 'Machine'], ['die', 'Die'], ['product', 'Other products'], ['other', 'Something else']].map(([k, l]) => (
+        <div key={k}><span className={lbl}>{l}</span><input type="number" min={0} max={120} className={`${inp} !w-24`} value={wm[k] ?? 0} onChange={e => setWm({ ...wm, [k]: Number(e.target.value) })} /></div>
+      ))}
+      <button type="button" onClick={save} disabled={busy} className="h-9 px-4 rounded-lg bg-[#e94560] text-white text-sm font-semibold disabled:opacity-50">{busy ? 'Saving…' : 'Save'}</button>
+      <button type="button" onClick={() => setOpen(false)} className="h-9 px-3 rounded-lg border border-[var(--border-color)] text-sm text-[var(--text-secondary)]">Cancel</button>
+      <span className="w-full text-[11px] text-[var(--text-muted)]">0 = no warranty. Complaints already registered keep the warranty they were checked against.</span>
+    </div>
+  );
+}
+
 export default function ServiceDesk() {
   const [params, setParams] = useSearchParams();
   const [meta, setMeta] = useState(null);
@@ -343,6 +389,7 @@ export default function ServiceDesk() {
             </tbody>
           </table>
         </div>
+        {meta.is_admin && <WarrantySettings meta={meta} onSaved={(s) => setMeta(m => ({ ...m, settings: s }))} />}
         {meta.is_admin && (
           <p className="text-[11px] text-[var(--text-muted)]">
             Warranty: machine {meta.settings.warranty_months.machine} months, die {meta.settings.warranty_months.die}, other products {meta.settings.warranty_months.product} — counted from the order's dispatch date.

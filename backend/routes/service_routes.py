@@ -20,7 +20,9 @@ import re
 import uuid
 from datetime import datetime, timedelta, timezone
 
-from fastapi import APIRouter, HTTPException, Request
+from typing import List
+
+from fastapi import APIRouter, File, HTTPException, Request, UploadFile
 
 from auth_utils import get_current_user
 from database import db
@@ -591,7 +593,7 @@ async def public_submit(request: Request):
                               from_name=t["contact_name"])
     except Exception:
         pass
-    return {"ok": True, "ticket_no": t["ticket_no"], "track_url": f"{_base_url()}/complaint/status/{track}"}
+    return {"ok": True, "ticket_no": t["ticket_no"], "track": track, "track_url": f"{_base_url()}/complaint/status/{track}"}
 
 
 @router.get("/public/complaint/status/{track}")
@@ -616,3 +618,74 @@ async def public_status(track: str):
             "send_back": bool(ret.get("required") and ret.get("status") == "awaiting"),
             "replacement": {"courier": rep.get("courier", ""), "tracking": rep.get("tracking", ""), "sent": str(rep.get("sent_at") or "")[:10]} if rep.get("sent") else None,
             "company": {"name": company.get("company_name", ""), "phone": company.get("phone", ""), "email": company.get("email", "")}}
+
+
+
+# ═════════════════════ photos ═════════════════════
+# Every photo is opened and re-saved as a JPEG (max 1600 px): that proves it is an
+# image, shrinks phone photos ~10x and drops EXIF (incl. GPS). Stored under
+# uploads/service/<ticket>/ and served only to logged-in staff.
+PHOTO_MAX_BYTES = 10 * 1024 * 1024
+PHOTOS_PER_TICKET = 12
+PUBLIC_PHOTOS = 5
+PUBLIC_PHOTO_WINDOW_MIN = 60
+
+
+def _jpeg(data: bytes) -> bytes:
+    import io
+    from PIL import Image, ImageOps
+    if not data or len(data) > PHOTO_MAX_BYTES:
+        raise HTTPException(400, "Each photo must be under 10 MB")
+    try:
+        im = Image.open(io.BytesIO(data))
+        im = ImageOps.exif_transpose(im)
+        im = im.convert("RGB")
+    except Exception:
+        raise HTTPException(400, "That file is not a photo (use JPG or PNG)")
+    im.thumbnail((1600, 1600))
+    out = io.BytesIO()
+    im.save(out, "JPEG", quality=80, optimize=True)
+    return out.getvalue()
+
+
+async def _store_photos(t: dict, files: list, by: str, limit: int) -> list:
+    from routes.inventory_routes import save_file
+    have = len(t.get("photos") or [])
+    if have + len(files) > limit:
+        raise HTTPException(400, f"Up to {limit} photos per complaint")
+    added = []
+    for f in files:
+        data = _jpeg(await f.read())
+        path = save_file(f"service/{t['ticket_id']}/{uuid.uuid4().hex[:16]}.jpg", data)
+        added.append({"url": f"/api/files/{path}", "by": by, "at": _now(), "kb": len(data) // 1024})
+    if added:
+        await db.service_tickets.update_one({"ticket_id": t["ticket_id"]},
+                                            {"$push": {"photos": {"$each": added}, "timeline": _event({"email": by, "name": by}, f"{len(added)} photo(s) added")},
+                                             "$set": {"updated_at": _now()}})
+    return added
+
+
+@router.post("/service/tickets/{tid}/photos")
+async def staff_photos(tid: str, request: Request, files: List[UploadFile] = File(...)):
+    user = await get_current_user(request)
+    if not _allowed(user, True):
+        raise HTTPException(403, "You cannot update complaints")
+    t = await _get(tid, user)
+    await _store_photos(t, files, user.get("name") or user.get("email"), PHOTOS_PER_TICKET)
+    return _view(await _get(tid, user))
+
+
+@router.post("/public/complaint/{track}/photos")
+async def public_photos(track: str, files: List[UploadFile] = File(...)):
+    """The customer adds photos right after sending the complaint (same page)."""
+    if not re.fullmatch(r"[a-f0-9]{24}", track or ""):
+        raise HTTPException(404, "Not found")
+    t = await db.service_tickets.find_one({"track_token": track, "source": "public_link"}, {"_id": 0})
+    if not t:
+        raise HTTPException(404, "Not found")
+    if datetime.now(timezone.utc) - _parse(t["created_at"]) > timedelta(minutes=PUBLIC_PHOTO_WINDOW_MIN):
+        raise HTTPException(400, "Photos can be added only while sending the complaint — please WhatsApp them to us")
+    if sum(1 for p in t.get("photos") or [] if p.get("by") == "customer") + len(files) > PUBLIC_PHOTOS:
+        raise HTTPException(400, f"Up to {PUBLIC_PHOTOS} photos")
+    added = await _store_photos(t, files, "customer", PHOTOS_PER_TICKET)
+    return {"ok": True, "added": len(added)}
