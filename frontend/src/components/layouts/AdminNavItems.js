@@ -4,7 +4,7 @@ import {
   Smartphone, Layers, IndianRupee, UserCog, Store, MapPin, Target,
   CalendarDays, Calendar, ShoppingCart, Upload, Activity,
   Home, MoreHorizontal, Zap, Heart, Truck, Award, Video, Trophy, Inbox, CalendarClock,
-  LayoutGrid, SlidersHorizontal, FormInput, PhoneCall, Rocket, MessageCircle, FileSpreadsheet, Mail, TrendingUp, ShieldCheck,
+  LayoutGrid, SlidersHorizontal, FormInput, PhoneCall, Rocket, MessageCircle, FileSpreadsheet, LifeBuoy, Mail, TrendingUp, ShieldCheck,
 } from 'lucide-react';
 
 /**
@@ -41,7 +41,10 @@ export const MODULE_ROUTE_MAP = {
   payroll: { path: '/payroll', icon: DollarSign, label: 'Payroll' },
   accounts: { path: '/accounts', icon: IndianRupee, label: 'Accounts' },
   hr: { path: '/hr', icon: UserCog, label: 'HR' },
-  store: { path: '/store', icon: Store, label: 'Store' },
+  store: [
+    { path: '/store', icon: Store, label: 'Store' },
+    { path: '/service-desk', icon: LifeBuoy, label: 'Complaints & Returns', group: 'Service' },
+  ],
   field_sales: [
     { path: '/field-sales', icon: MapPin, label: 'Field Sales' },
     { path: '/visit-planning', icon: Calendar, label: 'Visit Planning' },
@@ -51,6 +54,7 @@ export const MODULE_ROUTE_MAP = {
     { path: '/leads', icon: Target, label: 'Leads & CRM' },
     { path: '/calls', icon: PhoneCall, label: 'Call Log' },
     { path: '/data-entry', icon: FileSpreadsheet, label: 'Data Entry Sheet' },
+    { path: '/service-desk', icon: LifeBuoy, label: 'Complaints & Returns', group: 'Service' },
     { path: '/crm-masters', icon: Layers, label: 'CRM Masters' },
     { path: '/mis-reports', icon: BarChart3, label: 'MIS Dashboard & Reports', group: 'Reports' },
     { path: '/dispatch-tracking', icon: Package, label: 'Dispatch Tracking' },

@@ -979,6 +979,49 @@ async def stock_movement(db, f):
     }
 
 
+async def service_report(db, f):
+    """Complaints & returns raised in the period — what fails, how fast it is fixed."""
+    now = datetime.now(timezone.utc)
+    rows, by_cat = [], collections.Counter()
+    async for t in db.service_tickets.find({"created_at": _window(f)}, {"_id": 0, "timeline": 0}).sort("created_at", -1):
+        if not _inside(t.get("created_at"), f) or not _agent_ok(t.get("assigned_to") or t.get("created_by"), f):
+            continue
+        closed = t.get("status") in ("resolved", "closed", "rejected")
+        start = datetime.fromisoformat(str(t["created_at"]).replace("Z", "+00:00"))
+        end = datetime.fromisoformat(str(t["closed_at"]).replace("Z", "+00:00")) if closed and t.get("closed_at") else now
+        due = str(t.get("sla_due") or "")
+        overdue = (not closed) and due and now.isoformat() > due
+        ret = t.get("return") or {}
+        by_cat[t.get("category") or "Other"] += 1
+        rows.append({"date": _day(t.get("created_at")), "ticket": t.get("ticket_no", ""), "school": t.get("school_name", ""),
+                     "item_type": str(t.get("item_type") or "").title(), "item": " ".join(x for x in (t.get("item_code"), t.get("item_name")) if x),
+                     "category": t.get("category", ""), "priority": str(t.get("priority") or "").title(),
+                     "warranty": {"in": "In warranty", "out": "Out of warranty", "none": "No warranty"}.get((t.get("warranty") or {}).get("status"), "Unknown"),
+                     "status": str(t.get("status") or "").replace("_", " ").title(),
+                     "assigned": t.get("assigned_name") or "", "days": round((end - start).total_seconds() / 86400, 1),
+                     "sla": "Overdue" if overdue else ("Met" if closed and due and str(t.get("closed_at") or "") <= due else ("Missed" if closed else "Within")),
+                     "returned": {"restocked": "Back in stock", "repair_bin": "In repair bin", "scrapped": "Scrapped"}.get(ret.get("stock_action"), "Awaiting" if ret.get("required") else "—"),
+                     "replacement": "Yes" if (t.get("replacement") or {}).get("sent") else "",
+                     "resolution": str((t.get("resolution") or {}).get("type") or "").replace("_", " ")})
+    closed_rows = [r for r in rows if r["status"] in ("Resolved", "Closed", "Rejected")]
+    sla_done = [r for r in closed_rows if r["sla"] in ("Met", "Missed")]
+    return {
+        "columns": [_col("date", "Date", "date"), _col("ticket", "Ticket"), _col("school", "School"), _col("item_type", "Item Type"),
+                    _col("item", "Item"), _col("category", "Complaint"), _col("priority", "Priority"), _col("warranty", "Warranty"),
+                    _col("status", "Status"), _col("assigned", "Assigned To"), _col("days", "Days Open / Taken", "num"),
+                    _col("sla", "SLA"), _col("returned", "Returned Item"), _col("replacement", "Replacement"), _col("resolution", "Resolution")],
+        "rows": rows,
+        "summary": [{"label": "Complaints", "value": len(rows), "type": "num"},
+                    {"label": "Still open", "value": len(rows) - len(closed_rows), "type": "num"},
+                    {"label": "Overdue", "value": sum(1 for r in rows if r["sla"] == "Overdue"), "type": "num"},
+                    {"label": "SLA met", "value": _pct(sum(1 for r in sla_done if r["sla"] == "Met"), len(sla_done)), "type": "pct"},
+                    {"label": "Avg days to close", "value": round(sum(r["days"] for r in closed_rows) / len(closed_rows), 1) if closed_rows else 0, "type": "num"}],
+        "chart": {"type": "bar", "x": "category", "series": [{"key": "count", "label": "Complaints"}],
+                  "data": [{"category": k, "count": v} for k, v in by_cat.most_common()]},
+        "note": "SLA: high 24 h, medium 72 h, low 7 days from registration.",
+    }
+
+
 # ══════════════════════════ THE MIS STRUCTURE ══════════════════════════
 # Six sections, top-down — the order a business is reviewed in:
 #   1 Owner's View  → is the business healthy, and which way is it moving?
@@ -1013,6 +1056,7 @@ REPORTS = {
     "purchase_report": ("Purchase Register", "5 · Operations", "Purchase orders by vendor with ordered, received and pending quantity.", "procurement", True, False, purchase_report),
     "stock_report": ("Stock Position", "5 · Operations", "Stock, reserved, available and what to buy for every item.", "inventory", False, False, stock_report),
     "stock_movement": ("Stock Movement", "5 · Operations", "What came in, went out and was corrected, item by item.", "inventory", True, False, stock_movement),
+    "service_report": ("Complaints & Returns", "5 · Operations", "Machine, die and product complaints: warranty, SLA, returned items, replacements and resolution.", "store", True, True, service_report),
 
     "missing_entry": ("Missing Entry Report", "6 · Data Quality", "What each agent left incomplete: schools, contacts, leads and quotations with the missing fields.", "leads", True, True, missing_entry),
 }

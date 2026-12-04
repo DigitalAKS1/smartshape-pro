@@ -728,6 +728,18 @@ export const misReports = {
   }),
 };
 
+// Service desk — complaints & returns
+export const service = {
+  meta: () => API.get('/service/meta'),
+  list: (params) => API.get('/service/tickets', { params }),
+  summary: () => API.get('/service/summary'),
+  get: (id) => API.get(`/service/tickets/${id}`),
+  create: (data) => API.post('/service/tickets', data),
+  act: (id, data) => API.post(`/service/tickets/${id}/action`, data),
+  schoolOrders: (schoolId) => API.get(`/service/school-orders/${schoolId}`),
+  saveSettings: (data) => API.put('/service/settings', data),
+};
+
 export const dataEntry = {
   save: (rows) => API.post('/data-entry/rows', { rows }),
   check: (rows) => API.post('/data-entry/check', { rows }),

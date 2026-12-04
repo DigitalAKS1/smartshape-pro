@@ -1,5 +1,5 @@
 import React from 'react';
-import { ArrowLeft, FileSpreadsheet, FileText, MapPin, Pencil, Share2, Users } from 'lucide-react';
+import { ArrowLeft, FileSpreadsheet, FileText, LifeBuoy, MapPin, Pencil, Share2, Users } from 'lucide-react';
 import { useNavigate } from 'react-router-dom';
 
 function AgingChip({ days }) {
@@ -35,6 +35,11 @@ export default function SchoolProfileHeader({ school, metrics, tk, rv, tagsList 
               <Share2 className="h-4 w-4" />Share brochure
             </button>
           )}
+          <button onClick={() => navigate(`/service-desk?new=1&school_id=${school.school_id}`)} data-testid="profile-complaint"
+            title="Register a machine / die / product complaint for this school"
+            className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border ${tk.border} text-sm font-medium ${tk.tm} hover:text-[#e94560] hover:border-[#e94560]`}>
+            <LifeBuoy className="h-4 w-4" />Complaint
+          </button>
           {onEdit && (
             <button onClick={onEdit} data-testid="profile-edit-school" title="Edit this school's details"
               className={`inline-flex items-center gap-1.5 h-9 px-3 rounded-lg border ${tk.border} text-sm font-medium ${tk.tm} hover:text-[#e94560] hover:border-[#e94560]`}>

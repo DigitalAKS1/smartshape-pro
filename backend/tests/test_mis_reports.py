@@ -272,7 +272,7 @@ def test_filter_param_through_the_route(db, monkeypatch):
 # ───────────── the full MIS structure ─────────────
 def test_structure_has_six_ordered_sections():
     sections = list(dict.fromkeys(v[1] for v in mr.REPORTS.values()))
-    assert [x[0] for x in sections] == ["1", "2", "3", "4", "5", "6"] and len(mr.REPORTS) == 21
+    assert [x[0] for x in sections] == ["1", "2", "3", "4", "5", "6"] and len(mr.REPORTS) == 22
     assert all(len(v) == 7 and v[2].strip() for v in mr.REPORTS.values())
 
 
@@ -301,3 +301,16 @@ def test_funnel_region_package_school_and_followup_numbers(db):
     assert _run(mr.run(db, "stock_movement", dict(F)))["rows"][0]["type"] == "Stock In"
     mt = _run(mr.run(db, "monthly_trend", dict(F)))
     assert mt["rows"][0]["month"] == TODAY[:7] and mt["rows"][0]["order_value"] == 1000 and mt["rows"][0]["received"] == 400
+
+
+def test_service_report(db):
+    _run(db.service_tickets.insert_many([
+        {"ticket_no": "SR-1", "school_name": "DPS", "category": "Damaged in transit", "priority": "high", "status": "closed",
+         "created_at": TS, "closed_at": TS, "sla_due": "2999-01-01", "item_type": "die", "return": {"required": True, "stock_action": "restocked"},
+         "replacement": {"sent": True}, "resolution": {"type": "replaced"}, "warranty": {"status": "in"}, "created_by": "rep@x.in"},
+        {"ticket_no": "SR-2", "school_name": "X", "category": "Other", "priority": "low", "status": "open",
+         "created_at": TS, "sla_due": "2000-01-01", "item_type": "machine", "created_by": "amy@x.in"}]))
+    r = _run(mr.run(db, "service_report", dict(F)))
+    by = {x["ticket"]: x for x in r["rows"]}
+    assert by["SR-1"]["sla"] == "Met" and by["SR-1"]["returned"] == "Back in stock" and by["SR-2"]["sla"] == "Overdue"
+    assert {s["label"]: s["value"] for s in r["summary"]}["Overdue"] == 1

@@ -156,7 +156,7 @@ async def send_now(request: Request):
 # The dashboard follows the same top-down structure as the report list.
 DASH_ORDER = ("monthly_trend", "sales_funnel", "agent_performance", "lead_pipeline", "package_mix", "region_sales",
               "sales_report", "quotation_report", "followup_compliance", "call_report", "collection_report",
-              "dispatch_report", "stock_report", "purchase_report", "missing_entry", "task_report")
+              "dispatch_report", "service_report", "stock_report", "purchase_report", "missing_entry", "task_report")
 
 
 def _pick(report: dict, label: str):
@@ -184,6 +184,7 @@ async def dashboard(request: Request, date_from: str = "", date_to: str = "", ag
                                  ("collection_report", "Money still to collect", "Total due", "money"),
                                  ("missing_entry", "Incomplete records", "Incomplete records", "num"),
                                  ("stock_report", "Items out of stock", "Out of stock", "num"),
+                                 ("service_report", "Complaints overdue", "Overdue", "num"),
                                  ("task_report", "Tasks overdue", "Overdue", "num")):
         if k in by:
             alerts.append({"label": label, "value": _pick(by[k], src), "type": type_, "report": k})

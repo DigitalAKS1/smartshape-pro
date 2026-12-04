@@ -116,6 +116,7 @@ const CatalogueMaster = lazyRoute(() => import('./pages/admin/CatalogueMaster'))
 const QuotationRequests = lazyRoute(() => import('./pages/admin/QuotationRequests'));
 const DataEntrySheet = lazyRoute(() => import('./pages/DataEntrySheet'));
 const MISReports = lazyRoute(() => import('./pages/admin/MISReports'));
+const ServiceDesk = lazyRoute(() => import('./pages/admin/ServiceDesk'));
 const PublicForm = lazyRoute(() => import('./pages/PublicForm'));
 const CustomerPortal = lazyRoute(() => import('./pages/CustomerPortal'));
 const CustomerLogin = lazyRoute(() => import('./pages/CustomerLogin'));
@@ -272,6 +273,7 @@ function AppRouter() {
       <Route path="/leads" element={<ProtectedRoute><LeadsCRM /></ProtectedRoute>} />
       <Route path="/data-entry" element={<ProtectedRoute><DataEntrySheet /></ProtectedRoute>} />
       <Route path="/mis-reports" element={<ProtectedRoute><MISReports /></ProtectedRoute>} />
+      <Route path="/service-desk" element={<ProtectedRoute><ServiceDesk /></ProtectedRoute>} />
       <Route path="/calls" element={<ProtectedRoute><CallsLog /></ProtectedRoute>} />
       <Route path="/edit-quotation/:id" element={<ProtectedRoute><EditQuotation /></ProtectedRoute>} />
       <Route path="/conversion" element={<ProtectedRoute><ConversionTracking /></ProtectedRoute>} />
