@@ -129,7 +129,7 @@ export const BOTTOM_NAV_ITEMS = [
 const SECTION_TONES = {
   'Quick menu': 0, Main: 0, 'Quotations & Orders': 1, 'CRM & Schools': 2, Reports: 3,
   'Marketing & Outreach': 4, 'Inventory & Supply': 5, 'Finance & People': 6, Operations: 1,
-  'School Engagement': 3, Administration: 7, 'My Account': 7,
+  'School Engagement': 3, Service: 6, Administration: 7, 'My Account': 7,
 };
 export function toneFor(label) {
   const key = label || 'Main';

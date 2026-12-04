@@ -131,7 +131,7 @@ export default function MenuWidgets() {
                     </>
                   )}
                 </header>
-                <ul className="grid grid-cols-2 gap-1.5">
+                <ul className="flex flex-col gap-1">
                   {g.items.map((it) => {
                     const Icon = it.icon; const isPinned = prefs.pinned.includes(it.path);
                     const itemOn = !prefs.hiddenItems.includes(it.path);
