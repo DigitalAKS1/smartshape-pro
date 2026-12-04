@@ -1,8 +1,7 @@
-import React, { useMemo, useState } from 'react';
-import { Link } from 'react-router-dom';
+import React, { useEffect, useMemo, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
 import { LayoutGrid, Search, X, Star, Eye, EyeOff, ArrowUp, ArrowDown, RotateCcw, Check, SlidersHorizontal } from 'lucide-react';
-import AdminLayout from '../components/layouts/AdminLayout';
 import { buildSidebarGroups, toneFor } from '../components/layouts/AdminNavItems';
 import { useAuth } from '../contexts/AuthContext';
 import { loadMenuPrefs, saveMenuPrefs, resetMenuPrefs, orderGroups, sectionKey, useMenuPrefsVersion } from '../lib/menuPrefs';
@@ -23,6 +22,14 @@ export default function MenuWidgets() {
   const isAdmin = user?.role === 'admin';
   const [arranging, setArranging] = useState(false);
   const [q, setQ] = useState('');
+  const navigate = useNavigate();
+  // Full-screen launcher: close goes back where you came from (or Today); Esc closes too.
+  const close = () => (window.history.length > 1 ? navigate(-1) : navigate('/today'));
+  useEffect(() => {
+    const onKey = (e) => { if (e.key === 'Escape' && !e.target.closest?.('input')) close(); };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
 
   const allGroups = useMemo(() => buildSidebarGroups(user), [user]);
   const groups = orderGroups(allGroups, prefs);
@@ -50,8 +57,22 @@ export default function MenuWidgets() {
   const iconBtn = 'h-8 w-8 inline-flex items-center justify-center rounded-lg border border-[var(--border-color)] text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] disabled:opacity-40';
 
   return (
-    <AdminLayout>
-      <div className="max-w-6xl mx-auto space-y-5">
+    <div className="min-h-screen bg-[var(--bg-primary)]" data-testid="widgets-fullscreen">
+      <header className="sticky top-0 z-30 bg-[var(--bg-card)]/95 backdrop-blur border-b border-[var(--border-color)]">
+        <div className="max-w-6xl mx-auto h-14 px-4 flex items-center gap-3">
+          <Link to="/today" className="flex items-center gap-2 shrink-0" aria-label="SmartShape Pro — Today">
+            <span className="w-8 h-8 rounded-lg bg-[var(--accent)] text-white font-bold text-sm flex items-center justify-center">S</span>
+            <span className="hidden sm:inline text-[15px] font-bold text-[var(--text-primary)]">SmartShape <span className="text-[var(--accent)]">Pro</span></span>
+          </Link>
+          <span className="text-[var(--text-muted)]" aria-hidden="true">/</span>
+          <span className="text-[15px] font-semibold text-[var(--text-primary)]">Widgets</span>
+          <button type="button" onClick={close} aria-label="Close Widgets" title="Close (Esc)" data-testid="widgets-close"
+            className="nav-item tone-0 ml-auto h-11 w-11 rounded-full inline-flex items-center justify-center text-[var(--text-secondary)]">
+            <X className="nav-ico h-5 w-5" />
+          </button>
+        </div>
+      </header>
+      <div className="max-w-6xl mx-auto px-4 py-5 sm:py-7 space-y-5">
         <div className="flex flex-wrap items-end justify-between gap-3">
           <div>
             <h1 className="text-2xl sm:text-3xl font-semibold text-[var(--text-primary)] tracking-tight flex items-center gap-2">
@@ -169,6 +190,6 @@ export default function MenuWidgets() {
           })}
         </div>
       </div>
-    </AdminLayout>
+    </div>
   );
 }
