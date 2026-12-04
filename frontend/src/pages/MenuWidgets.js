@@ -3,15 +3,10 @@ import { Link } from 'react-router-dom';
 import { toast } from 'sonner';
 import { LayoutGrid, Search, X, Star, Eye, EyeOff, ArrowUp, ArrowDown, RotateCcw, Check, SlidersHorizontal } from 'lucide-react';
 import AdminLayout from '../components/layouts/AdminLayout';
-import { buildSidebarGroups } from '../components/layouts/AdminNavItems';
+import { buildSidebarGroups, toneFor } from '../components/layouts/AdminNavItems';
 import { useAuth } from '../contexts/AuthContext';
 import { loadMenuPrefs, saveMenuPrefs, resetMenuPrefs, orderGroups, sectionKey, useMenuPrefsVersion } from '../lib/menuPrefs';
 
-// One colour per section card (cycled); fg passes 4.5:1 on its tint.
-const TONES = [
-  { fg: '#C42D4A', bg: '#FDECEF' }, { fg: '#1D5FBF', bg: '#E8F0FC' }, { fg: '#0E7A5A', bg: '#E3F5EE' },
-  { fg: '#6B3FC4', bg: '#EFE9FB' }, { fg: '#B5521B', bg: '#FCEDE3' }, { fg: '#4A5260', bg: '#EEF0F3' },
-];
 
 const toggleIn = (list, v) => (list.includes(v) ? list.filter((x) => x !== v) : [...list, v]);
 
@@ -31,7 +26,7 @@ export default function MenuWidgets() {
 
   const allGroups = useMemo(() => buildSidebarGroups(user), [user]);
   const groups = orderGroups(allGroups, prefs);
-  const tone = (g) => TONES[allGroups.indexOf(g) % TONES.length];
+  const tone = (g) => toneFor(g.label);
 
   const update = (next) => saveMenuPrefs(next).catch(() => toast.error('Could not save the menu — please try again'));
 
@@ -98,9 +93,9 @@ export default function MenuWidgets() {
               {pinned.map(({ it, g }) => {
                 const t = tone(g); const Icon = it.icon;
                 return (
-                  <Link key={it.path} to={it.path} className="flex flex-col gap-2 p-3 rounded-lg bg-[var(--bg-hover)] hover:ring-1 hover:ring-[var(--border-color)]">
-                    <span className="h-8 w-8 rounded-lg flex items-center justify-center" style={{ background: t.bg, color: t.fg }}>{Icon && <Icon className="h-4 w-4" />}</span>
-                    <span className="text-[13px] font-semibold text-[var(--text-primary)] leading-tight">{it.label}</span>
+                  <Link key={it.path} to={it.path} className={`nav-item ${t} flex flex-col gap-2 p-3 rounded-lg bg-[var(--bg-hover)] text-[var(--text-primary)]`}>
+                    <span className="h-8 w-8 rounded-lg flex items-center justify-center" style={{ background: 'var(--tone-bg)', color: 'var(--tone)' }}>{Icon && <Icon className="h-4 w-4" />}</span>
+                    <span className="text-[13px] font-semibold leading-tight">{it.label}</span>
                   </Link>
                 );
               })}
@@ -118,13 +113,13 @@ export default function MenuWidgets() {
 
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-4">
           {shown.map((g, gi) => {
-            const key = sectionKey(g); const t = tone(allGroups.find((x) => sectionKey(x) === key) || g);
+            const key = sectionKey(g); const t = tone(g);
             const sectionOn = !prefs.hiddenSections.includes(key);
             const Lead = g.items[0]?.icon || LayoutGrid;
             return (
-              <article key={key} data-testid={`widget-${key}`} className={`${card} p-4 flex flex-col gap-3 ${sectionOn ? '' : 'opacity-60'}`}>
+              <article key={key} data-testid={`widget-${key}`} className={`${card} ${t} p-4 flex flex-col gap-3 ${sectionOn ? '' : 'opacity-60'}`}>
                 <header className="flex items-center gap-2.5">
-                  <span className="h-9 w-9 rounded-lg flex items-center justify-center shrink-0" style={{ background: t.bg, color: t.fg }}><Lead className="h-[18px] w-[18px]" /></span>
+                  <span className="h-9 w-9 rounded-lg flex items-center justify-center shrink-0" style={{ background: 'var(--tone-bg)', color: 'var(--tone)' }}><Lead className="h-[18px] w-[18px]" /></span>
                   <div className="flex-1 min-w-0">
                     <h2 className="text-[15px] font-bold text-[var(--text-primary)] truncate">{g.label || 'Main'}</h2>
                     <div className="text-xs text-[var(--text-muted)]">{g.items.length} screen{g.items.length === 1 ? '' : 's'} · {sectionOn ? 'in sidebar' : 'hidden from sidebar'}</div>
@@ -142,8 +137,8 @@ export default function MenuWidgets() {
                     const itemOn = !prefs.hiddenItems.includes(it.path);
                     return (
                       <li key={it.path} className={`flex items-center rounded-lg bg-[var(--bg-hover)] ${itemOn ? '' : 'opacity-50'}`}>
-                        <Link to={it.path} title={it.label} className="flex-1 min-w-0 flex items-center gap-2 px-2.5 py-2 text-[12.5px] text-[var(--text-primary)]">
-                          {Icon && <Icon className="h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />}
+                        <Link to={it.path} title={it.label} className="nav-item flex-1 min-w-0 flex items-center gap-2 px-2.5 py-2.5 rounded-lg text-[12.5px] text-[var(--text-primary)]">
+                          {Icon && <Icon className="nav-ico h-3.5 w-3.5 shrink-0 text-[var(--text-muted)]" />}
                           <span className="truncate">{it.label}</span>
                         </Link>
                         {arranging ? (

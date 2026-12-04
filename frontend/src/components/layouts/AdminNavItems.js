@@ -125,6 +125,19 @@ export const BOTTOM_NAV_ITEMS = [
   { path: '/sales',       icon: Smartphone,    label: 'Sales',  module: 'sales_portal', related: ['/quotations', '/create-quotation', '/view-quotation', '/edit-quotation', '/orders'] },
 ];
 
+// One colour per menu section — shared by the sidebar, phone bar and Widgets page.
+const SECTION_TONES = {
+  'Quick menu': 0, Main: 0, 'Quotations & Orders': 1, 'CRM & Schools': 2, Reports: 3,
+  'Marketing & Outreach': 4, 'Inventory & Supply': 5, 'Finance & People': 6, Operations: 1,
+  'School Engagement': 3, Administration: 7, 'My Account': 7,
+};
+export function toneFor(label) {
+  const key = label || 'Main';
+  if (key in SECTION_TONES) return `tone-${SECTION_TONES[key]}`;
+  let h = 0; for (const c of key) h = (h * 31 + c.charCodeAt(0)) % 8;
+  return `tone-${h}`;
+}
+
 export const MORE_ITEM = { path: '__more__', icon: MoreHorizontal, label: 'More' };
 
 /**

@@ -3,7 +3,7 @@ import { Link, useLocation } from 'react-router-dom';
 import { Sun, Moon, X, LogOut, CalendarDays, ChevronDown, MessageCircle, Search } from 'lucide-react';
 import { useTheme } from '../../contexts/ThemeContext';
 import NotificationBell from './NotificationBell';
-import { TODAY_ITEM, WIDGETS_ITEM } from './AdminNavItems';
+import { TODAY_ITEM, WIDGETS_ITEM, toneFor } from './AdminNavItems';
 
 /**
  * AdminSidebar — desktop sidebar + mobile drawer content.
@@ -92,7 +92,7 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
           <p className="px-2 py-3 text-xs text-[var(--text-muted)]">No menu matches “{q}”.</p>
         )}
         {/* Today's Actions — always available to every user */}
-        <div className="space-y-0.5">
+        <div className="space-y-0.5 tone-0">
           {[TODAY_ITEM, WIDGETS_ITEM].map((ITEM) => {
             const Icon = ITEM.icon;
             const isActive = location.pathname === ITEM.path;
@@ -102,19 +102,13 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
                 to={ITEM.path}
                 onClick={onClose}
                 data-testid={ITEM === TODAY_ITEM ? "admin-sidebar-today's-actions-link" : 'admin-sidebar-widgets-link'}
-                className={`group relative flex items-center gap-2.5 px-2 py-[7px] rounded-lg text-[13px] font-medium transition-all ${
-                  isActive
-                    ? 'bg-[var(--accent-bg)] text-[var(--accent)]'
-                    : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                }`}
+                className={`nav-item group relative flex items-center gap-2.5 px-2 py-2.5 lg:py-[7px] rounded-lg text-[13px] font-medium ${isActive ? 'is-active' : 'text-[var(--text-secondary)]'}`}
               >
                 {isActive && (
-                  <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--accent)]" />
+                  <span className="nav-bar absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full" />
                 )}
                 <Icon
-                  className={`h-[15px] w-[15px] flex-shrink-0 transition-colors ${
-                    isActive ? 'text-[var(--accent)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
-                  }`}
+                  className={`nav-ico h-[15px] w-[15px] flex-shrink-0 ${isActive ? '' : 'text-[var(--text-muted)]'}`}
                   strokeWidth={isActive ? 2 : 1.7}
                 />
                 <span className="truncate leading-none">{ITEM.label}</span>
@@ -126,7 +120,7 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
         {shownGroups.map((group, gi) => {
           const isCollapsed = group.label && !needle ? (!!collapsed[group.label] && !groupHasActive(group)) : false;
           return (
-          <div key={gi} className={group.label ? 'mt-3 first:mt-0' : ''}>
+          <div key={gi} className={`${toneFor(group.label)} ${group.label ? 'mt-3 first:mt-0' : ''}`}>
             {group.label && (
               <button
                 type="button"
@@ -134,6 +128,7 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
                 className="w-full flex items-center gap-1.5 px-2 py-1 rounded-md text-[var(--text-muted)] hover:text-[var(--text-secondary)] transition-colors group/header"
               >
                 <ChevronDown className={`h-3 w-3 flex-shrink-0 transition-transform duration-200 ${isCollapsed ? '-rotate-90' : ''}`} />
+                <span className="nav-dot h-1.5 w-1.5 rounded-full flex-shrink-0" aria-hidden="true" />
                 <span className="text-[11px] font-bold uppercase tracking-[0.1em]">{group.label}</span>
                 {isCollapsed && <span className="ml-auto text-[10px] font-semibold rounded-full bg-[var(--bg-hover)] px-1.5">{group.items.length}</span>}
               </button>
@@ -150,19 +145,13 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
                     to={item.path}
                     onClick={onClose}
                     data-testid={`admin-sidebar-${item.label.toLowerCase().replace(/ /g, '-')}-link`}
-                    className={`group relative flex items-center gap-2.5 px-2 py-[7px] rounded-lg text-[13px] font-medium transition-all ${
-                      isActive
-                        ? 'bg-[var(--accent-bg)] text-[var(--accent)]'
-                        : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                    }`}
+                    className={`nav-item group relative flex items-center gap-2.5 px-2 py-2.5 lg:py-[7px] rounded-lg text-[13px] font-medium ${isActive ? 'is-active' : 'text-[var(--text-secondary)]'}`}
                   >
                     {isActive && (
-                      <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--accent)]" />
+                      <span className="nav-bar absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full" />
                     )}
                     <Icon
-                      className={`h-[15px] w-[15px] flex-shrink-0 transition-colors ${
-                        isActive ? 'text-[var(--accent)]' : 'text-[var(--text-muted)] group-hover:text-[var(--text-secondary)]'
-                      }`}
+                      className={`nav-ico h-[15px] w-[15px] flex-shrink-0 ${isActive ? '' : 'text-[var(--text-muted)]'}`}
                       strokeWidth={isActive ? 2 : 1.7}
                     />
                     <span className="truncate leading-none">{item.label}</span>
@@ -185,7 +174,7 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
         <div>
           <div className="h-px bg-[var(--border-color)] mx-1 my-2" />
           <p className="px-2 pt-1 pb-1.5 text-[10px] font-bold uppercase tracking-[0.12em] text-[var(--text-muted)]">My Account</p>
-          <div className="space-y-0.5">
+          <div className="space-y-0.5 tone-7">
             {[{ path: '/leave-management', icon: CalendarDays, label: 'Leave Management' }].map((item) => {
               const Icon = item.icon;
               const isActive = location.pathname === item.path;
@@ -194,14 +183,10 @@ export default function AdminSidebar({ sidebarGroups, user, initials, onClose, o
                   key={item.path}
                   to={item.path}
                   onClick={onClose}
-                  className={`group relative flex items-center gap-2.5 px-2 py-[7px] rounded-lg text-[13px] font-medium transition-all ${
-                    isActive
-                      ? 'bg-[var(--accent-bg)] text-[var(--accent)]'
-                      : 'text-[var(--text-secondary)] hover:bg-[var(--bg-hover)] hover:text-[var(--text-primary)]'
-                  }`}
+                  className={`nav-item group relative flex items-center gap-2.5 px-2 py-2.5 lg:py-[7px] rounded-lg text-[13px] font-medium ${isActive ? 'is-active' : 'text-[var(--text-secondary)]'}`}
                 >
-                  {isActive && <span className="absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full bg-[var(--accent)]" />}
-                  <Icon className={`h-[15px] w-[15px] flex-shrink-0 ${isActive ? 'text-[var(--accent)]' : 'text-[var(--text-muted)]'}`} strokeWidth={isActive ? 2 : 1.7} />
+                  {isActive && <span className="nav-bar absolute left-0 top-1.5 bottom-1.5 w-[3px] rounded-r-full" />}
+                  <Icon className={`nav-ico h-[15px] w-[15px] flex-shrink-0 ${isActive ? '' : 'text-[var(--text-muted)]'}`} strokeWidth={isActive ? 2 : 1.7} />
                   <span className="truncate leading-none">{item.label}</span>
                 </Link>
               );

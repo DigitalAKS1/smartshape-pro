@@ -196,3 +196,51 @@ button { transition: background 0.15s ease, opacity 0.15s ease; }
   box-shadow: 0 4px 20px rgba(79,70,229,0.08), 0 1px 4px rgba(15,23,42,0.06);
   transform: translateY(-1px);
 }
+
+/* ── Colourful menu: each section has its own tone (light + dark pass 4.5:1) ──
+   Hover only on real pointers (no sticky hover on phones); tap = press-in +
+   stronger tint; the open screen = tinted pill + bar in the section colour. */
+.tone-0{--tone:#C42D4A;--tone-bg:rgba(233,69,96,.10);--tone-bg-strong:rgba(233,69,96,.20)}
+.tone-1{--tone:#1D5FBF;--tone-bg:rgba(37,111,222,.10);--tone-bg-strong:rgba(37,111,222,.20)}
+.tone-2{--tone:#0E7A5A;--tone-bg:rgba(16,150,110,.10);--tone-bg-strong:rgba(16,150,110,.20)}
+.tone-3{--tone:#6B3FC4;--tone-bg:rgba(124,77,222,.10);--tone-bg-strong:rgba(124,77,222,.20)}
+.tone-4{--tone:#B5521B;--tone-bg:rgba(234,110,40,.12);--tone-bg-strong:rgba(234,110,40,.22)}
+.tone-5{--tone:#0F766E;--tone-bg:rgba(20,160,150,.10);--tone-bg-strong:rgba(20,160,150,.20)}
+.tone-6{--tone:#A15C07;--tone-bg:rgba(230,160,30,.14);--tone-bg-strong:rgba(230,160,30,.26)}
+.tone-7{--tone:#475467;--tone-bg:rgba(100,116,139,.12);--tone-bg-strong:rgba(100,116,139,.22)}
+[data-theme="dark"] .tone-0{--tone:#FF8A9E;--tone-bg:rgba(255,138,158,.14);--tone-bg-strong:rgba(255,138,158,.26)}
+[data-theme="dark"] .tone-1{--tone:#7FB0FF;--tone-bg:rgba(127,176,255,.14);--tone-bg-strong:rgba(127,176,255,.26)}
+[data-theme="dark"] .tone-2{--tone:#5FD3A8;--tone-bg:rgba(95,211,168,.14);--tone-bg-strong:rgba(95,211,168,.26)}
+[data-theme="dark"] .tone-3{--tone:#B9A0FF;--tone-bg:rgba(185,160,255,.14);--tone-bg-strong:rgba(185,160,255,.26)}
+[data-theme="dark"] .tone-4{--tone:#FFA56B;--tone-bg:rgba(255,165,107,.14);--tone-bg-strong:rgba(255,165,107,.26)}
+[data-theme="dark"] .tone-5{--tone:#5EE0D2;--tone-bg:rgba(94,224,210,.14);--tone-bg-strong:rgba(94,224,210,.26)}
+[data-theme="dark"] .tone-6{--tone:#F7C266;--tone-bg:rgba(247,194,102,.14);--tone-bg-strong:rgba(247,194,102,.26)}
+[data-theme="dark"] .tone-7{--tone:#B8C0CC;--tone-bg:rgba(184,192,204,.14);--tone-bg-strong:rgba(184,192,204,.26)}
+
+.nav-item{-webkit-tap-highlight-color:transparent;touch-action:manipulation;
+  transition:background-color .16s ease,color .16s ease,transform .12s ease}
+.nav-item .nav-ico{transition:color .16s ease,transform .16s ease}
+@media (hover:hover){
+  .nav-item:hover{background:var(--tone-bg);color:var(--tone)}
+  .nav-item:hover .nav-ico{color:var(--tone)}
+}
+.nav-item:active{transform:scale(.97);background:var(--tone-bg-strong);color:var(--tone)}
+.nav-item:active .nav-ico{color:var(--tone);transform:scale(1.15)}
+.nav-item:focus-visible{outline:2px solid var(--tone);outline-offset:1px}
+.nav-item.is-active{background:var(--tone-bg);color:var(--tone);font-weight:600}
+.nav-item.is-active .nav-ico{color:var(--tone)}
+.nav-item .nav-bar{background:var(--tone)}
+.nav-dot{background:var(--tone)}
+
+/* Phone bottom bar: active tab = coloured pill behind the icon */
+.tab-item{-webkit-tap-highlight-color:transparent;touch-action:manipulation}
+.tab-item .tab-pill{transition:background-color .18s ease,transform .14s ease,color .18s ease}
+.tab-item:active .tab-pill{transform:scale(.9);background:var(--tone-bg-strong);color:var(--tone)}
+@media (hover:hover){ .tab-item:hover .tab-pill{background:var(--tone-bg);color:var(--tone)} }
+.tab-item.is-active{color:var(--tone)}
+.tab-item.is-active .tab-pill{background:var(--tone-bg);color:var(--tone)}
+
+@media (prefers-reduced-motion:reduce){
+  .nav-item,.nav-item .nav-ico,.tab-item .tab-pill{transition:none}
+  .nav-item:active,.nav-item:active .nav-ico,.tab-item:active .tab-pill{transform:none}
+}
