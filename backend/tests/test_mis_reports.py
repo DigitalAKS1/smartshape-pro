@@ -272,7 +272,7 @@ def test_filter_param_through_the_route(db, monkeypatch):
 # ───────────── the full MIS structure ─────────────
 def test_structure_has_six_ordered_sections():
     sections = list(dict.fromkeys(v[1] for v in mr.REPORTS.values()))
-    assert [x[0] for x in sections] == ["1", "2", "3", "4", "5", "6"] and len(mr.REPORTS) == 22
+    assert [x[0] for x in sections] == ["1", "2", "3", "4", "5", "6"] and len(mr.REPORTS) == 23
     assert all(len(v) == 7 and v[2].strip() for v in mr.REPORTS.values())
 
 
@@ -314,3 +314,15 @@ def test_service_report(db):
     by = {x["ticket"]: x for x in r["rows"]}
     assert by["SR-1"]["sla"] == "Met" and by["SR-1"]["returned"] == "Back in stock" and by["SR-2"]["sla"] == "Overdue"
     assert {s["label"]: s["value"] for s in r["summary"]}["Overdue"] == 1
+
+
+def test_product_quality(db):
+    _run(db.service_tickets.insert_many([
+        {"item_code": "SS-1", "item_name": "Rose", "item_type": "die", "category": "Poor cutting / quality", "status": "closed", "qty": 2,
+         "created_at": TS, "warranty": {"status": "in"}, "replacement": {"sent": True, "qty": 2}},
+        {"item_code": "SS-1", "item_name": "Rose", "item_type": "die", "category": "Poor cutting / quality", "status": "open", "qty": 1, "created_at": TS},
+        {"item_name": "Big machine", "item_type": "machine", "category": "Not working / defect", "status": "open", "serial_no": "A1", "created_at": TS}]))
+    r = _run(mr.run(db, "product_quality", dict(F)))
+    top = r["rows"][0]
+    assert (top["item"], top["complaints"], top["qty"], top["replaced"], top["open"], top["main_problem"]) == ("SS-1", 2, 3, 2, 1, "Poor cutting / quality")
+    assert r["rows"][1]["machines"] == 1

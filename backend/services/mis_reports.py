@@ -1022,6 +1022,51 @@ async def service_report(db, f):
     }
 
 
+async def product_quality(db, f):
+    """Which item fails most — complaints per item, how many in warranty, what it cost us."""
+    I = collections.defaultdict(collections.Counter)
+    cats = collections.defaultdict(collections.Counter)
+    serials = collections.defaultdict(set)
+    names = {}
+    async for t in db.service_tickets.find({"created_at": _window(f)}, {"_id": 0, "timeline": 0, "photos": 0}):
+        if not _inside(t.get("created_at"), f):
+            continue
+        key = t.get("item_code") or (t.get("item_name") or "").strip().lower() or f"({t.get('item_type') or 'other'})"
+        names.setdefault(key, (t.get("item_code") or "", t.get("item_name") or "", str(t.get("item_type") or "").title()))
+        c = I[key]
+        c["complaints"] += 1
+        c["qty"] += int(t.get("qty") or 1)
+        c["in_warranty"] += 1 if (t.get("warranty") or {}).get("status") == "in" else 0
+        c["replaced"] += int((t.get("replacement") or {}).get("qty") or 0) if (t.get("replacement") or {}).get("sent") else 0
+        c["scrapped"] += 1 if (t.get("return") or {}).get("stock_action") == "scrapped" else 0
+        c["open"] += 1 if t.get("status") not in ("resolved", "closed", "rejected") else 0
+        cats[key][t.get("category") or "Other"] += 1
+        if t.get("serial_no"):
+            serials[key].add(t["serial_no"])
+    rows = []
+    for k, c in I.items():
+        code, name, typ = names[k]
+        rows.append({"item": code or name or k, "name": name if code else "", "type": typ, "complaints": c["complaints"],
+                     "qty": c["qty"], "in_warranty": c["in_warranty"], "replaced": c["replaced"], "scrapped": c["scrapped"],
+                     "open": c["open"], "main_problem": cats[k].most_common(1)[0][0],
+                     "machines": len(serials[k]) or ""})
+    rows.sort(key=lambda r: (-r["complaints"], -r["replaced"]))
+    return {
+        "columns": [_col("item", "Item"), _col("name", "Name"), _col("type", "Type"), _col("complaints", "Complaints", "num"),
+                    _col("qty", "Pieces", "num"), _col("main_problem", "Main Problem"), _col("in_warranty", "In Warranty", "num"),
+                    _col("replaced", "Replaced (pcs)", "num"), _col("scrapped", "Scrapped", "num"), _col("open", "Still Open", "num"),
+                    _col("machines", "Different Machines (serial)", "num")],
+        "rows": rows,
+        "summary": [{"label": "Items with complaints", "value": len(rows), "type": "num"},
+                    {"label": "Complaints", "value": sum(r["complaints"] for r in rows), "type": "num"},
+                    {"label": "Pieces replaced", "value": sum(r["replaced"] for r in rows), "type": "num"},
+                    {"label": "Worst item", "value": rows[0]["item"] if rows else "—", "type": "text"}],
+        "chart": {"type": "bar", "x": "item", "series": [{"key": "complaints", "label": "Complaints"}, {"key": "replaced", "label": "Replaced"}],
+                  "data": rows[:12]},
+        "note": "Use it with the vendor: an item that keeps failing is a design or supplier problem, not bad luck.",
+    }
+
+
 # ══════════════════════════ THE MIS STRUCTURE ══════════════════════════
 # Six sections, top-down — the order a business is reviewed in:
 #   1 Owner's View  → is the business healthy, and which way is it moving?
@@ -1056,6 +1101,7 @@ REPORTS = {
     "purchase_report": ("Purchase Register", "5 · Operations", "Purchase orders by vendor with ordered, received and pending quantity.", "procurement", True, False, purchase_report),
     "stock_report": ("Stock Position", "5 · Operations", "Stock, reserved, available and what to buy for every item.", "inventory", False, False, stock_report),
     "stock_movement": ("Stock Movement", "5 · Operations", "What came in, went out and was corrected, item by item.", "inventory", True, False, stock_movement),
+    "product_quality": ("Product Quality (faults by item)", "5 · Operations", "Which machine, die or product gets the most complaints, replacements and scrap.", "store", True, False, product_quality),
     "service_report": ("Complaints & Returns", "5 · Operations", "Machine, die and product complaints: warranty, SLA, returned items, replacements and resolution.", "store", True, True, service_report),
 
     "missing_entry": ("Missing Entry Report", "6 · Data Quality", "What each agent left incomplete: schools, contacts, leads and quotations with the missing fields.", "leads", True, True, missing_entry),

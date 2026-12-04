@@ -302,3 +302,21 @@ def test_customer_is_told_at_the_right_moments(db, monkeypatch):
     _run(db.settings.update_one({"type": "service_desk"}, {"$set": {"notify_customer": False}}, upsert=True))
     _new(monkeypatch)
     assert len(wa_out) == 4
+
+
+
+def test_daily_escalation_rings_the_right_people_once(db, monkeypatch):
+    import notify
+    rung = []
+
+    async def fake_notify(email, **kw):
+        rung.append((email, kw["dedup_key"]))
+        return "n"
+    monkeypatch.setattr(notify, "notify_user", fake_notify)
+    _run(db.users.update_one({"email": "boss@x.in"}, {"$set": {"role": "admin"}}))
+    late = _new(monkeypatch)                                                       # school owner = rep
+    _run(db.service_tickets.update_one({"ticket_id": late["ticket_id"]}, {"$set": {"sla_due": "2000-01-01T00:00:00+00:00"}}))
+    _new(monkeypatch)                                                              # not late
+    out = _run(sv.escalate_overdue("2026-12-05"))
+    assert out == {"overdue": 1, "people": 1}
+    assert ("rep@x.in", "svc-overdue:rep@x.in:2026-12-05") in rung and ("boss@x.in", "svc-overdue-admin:2026-12-05") in rung

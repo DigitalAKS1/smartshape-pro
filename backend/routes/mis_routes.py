@@ -156,7 +156,7 @@ async def send_now(request: Request):
 # The dashboard follows the same top-down structure as the report list.
 DASH_ORDER = ("monthly_trend", "sales_funnel", "agent_performance", "lead_pipeline", "package_mix", "region_sales",
               "sales_report", "quotation_report", "followup_compliance", "call_report", "collection_report",
-              "dispatch_report", "service_report", "stock_report", "purchase_report", "missing_entry", "task_report")
+              "dispatch_report", "service_report", "product_quality", "stock_report", "purchase_report", "missing_entry", "task_report")
 
 
 def _pick(report: dict, label: str):

@@ -755,3 +755,35 @@ async def _notify_customer(t: dict, event: str, extra: dict = None) -> str:
         except Exception:
             pass
     return f"Customer informed by {' and '.join(sent)}" if sent else ""
+
+
+
+# ═════════════════════ daily escalation ═════════════════════
+async def escalate_overdue(today: str = None) -> dict:
+    """Once a day: every open complaint past its reply time rings the bell of the
+    person who has it (or the school's owner), and the admin gets one summary.
+    A complaint that is still not assigned after its reply time goes to the admin."""
+    from notify import notify_user
+    today = today or datetime.now(IST).date().isoformat()
+    now = datetime.now(timezone.utc)
+    admin = ((await db.users.find_one({"role": "admin", "is_active": {"$ne": False}}, {"_id": 0, "email": 1})) or {}).get("email", "")
+    late = []
+    async for t in db.service_tickets.find({"status": {"$nin": list(CLOSED)}}, {"_id": 0, "timeline": 0, "photos": 0}):
+        due = _parse(t.get("sla_due"))
+        if due and now > due:
+            late.append(t)
+    per = {}
+    for t in late:
+        who = t.get("assigned_to") or t.get("school_owner") or admin
+        if who:
+            per.setdefault(who, []).append(t)
+    for who, items in per.items():
+        items.sort(key=lambda x: x.get("sla_due") or "")
+        await notify_user(who, type="service_overdue", title=f"{len(items)} complaint(s) past reply time",
+                          body="; ".join(f"{x['ticket_no']} {x.get('school_name', '')}" for x in items[:6]),
+                          ref_type="service_ticket", ref_id=items[0]["ticket_id"], dedup_key=f"svc-overdue:{who}:{today}")
+    if admin and late:
+        await notify_user(admin, type="service_overdue", title=f"Service desk: {len(late)} complaint(s) overdue",
+                          body=", ".join(sorted({(x.get('assigned_name') or 'not assigned') for x in late}))[:300],
+                          ref_type="service_ticket", ref_id=late[0]["ticket_id"], dedup_key=f"svc-overdue-admin:{today}")
+    return {"overdue": len(late), "people": len(per)}

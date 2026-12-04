@@ -2153,6 +2153,24 @@ async def data_quality_task_loop():
         await asyncio.sleep(300)
 
 
+async def service_escalation_loop():
+    """Every morning from 10:00 IST (once a day): overdue complaints ring the
+    bell of whoever has them, and the admin gets a summary."""
+    log.info("[scheduler] service desk escalation loop started")
+    while True:
+        try:
+            now_ist = datetime.now(IST)
+            today = now_ist.date().isoformat()
+            cfg = await db.settings.find_one({"type": "service_escalation"}, {"_id": 0}) or {}
+            if cfg.get("last_day") != today and now_ist.strftime("%H:%M") >= "10:00":
+                await db.settings.update_one({"type": "service_escalation"}, {"$set": {"last_day": today}}, upsert=True)
+                from routes.service_routes import escalate_overdue
+                log.info(f"[service-escalation] {await escalate_overdue(today)}")
+        except Exception as exc:
+            log.error(f"[service-escalation loop] {exc}")
+        await asyncio.sleep(600)
+
+
 async def mis_schedule_loop():
     """Daily / weekly / monthly MIS e-mail (services/mis_schedule.py). The 'sent'
     marker is claimed BEFORE sending, so a slow send can never fire twice."""
@@ -2197,6 +2215,7 @@ async def start_scheduler():
     """Start all background automation loops. Call once from FastAPI startup."""
     asyncio.create_task(school_contact_sync_loop())
     asyncio.create_task(mis_schedule_loop())
+    asyncio.create_task(service_escalation_loop())
     asyncio.create_task(data_quality_task_loop())
     asyncio.create_task(email_sender_loop())
     asyncio.create_task(wa_sender_loop())
